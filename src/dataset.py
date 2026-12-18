@@ -52,3 +52,9 @@ def load_crop(path: Path) -> NDArray[np.uint8]:
     if data.ndim != 3 or data.dtype != np.uint8:
         raise ValueError("Expected a 3D uint8 crop")
     return data
+
+if __name__ == "__main__":
+    metadata_path = Path(__file__).parent.parent / "data" / "bentheimer.json"
+    crop_path = prepare_crop(metadata_path)
+    data = load_crop(crop_path)
+    print(f"Loaded crop with shape {data.shape} and dtype {data.dtype}")

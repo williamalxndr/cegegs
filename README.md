@@ -21,3 +21,41 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
+
+## Render the Bentheimer volume
+
+Set up the [dataset](data/README.md), then run these commands from the repository root.
+
+```bash
+python src/main.py --view --output bentheimer_angled.png
+python src/main.py --interactive
+python src/main.py --compare
+```
+
+The viewer provides orbit, tilt, zoom, and opacity sliders. Use the radio buttons to switch between rock and pores and compare the three ray marching methods from the same angle. The viewer renders at 128 × 128 for quicker updates. PNG exports and comparisons use 256 × 256.
+
+For an angled PNG, use `--method fixed_step`, `--method skipping`, or `--method adaptive`. Add `--material pores` to display pore space. The comparison reports CPU render time, the number of volume samples, and the largest RGB difference from fixed-step rendering. CPU timings include camera setup and any brick preprocessing.
+
+## OpenGL rendering
+
+Install ModernGL in the project environment, then select the OpenGL backend. The renderer requires an OpenGL 3.3 or newer context.
+
+```bash
+python -m pip install moderngl
+python src/main.py --backend opengl --interactive
+python src/main.py --backend opengl --compare
+python src/main.py --backend opengl --method adaptive --output bentheimer_opengl.png
+```
+
+The OpenGL fragment shader implements all three marching methods. The viewer displays the rendered image with Matplotlib. OpenGL comparison times include drawing and reading the result back to Python. The volume and brick textures are uploaded once before timing.
+
+## Render another rock
+
+Pass a segmented NumPy volume with `--volume`. The array must be a nonempty 3D `uint8` array in `(z, y, x)` order with `0` for pores and `255` for solid rock. A cube is convenient, but all three dimensions can differ.
+
+```bash
+python src/main.py --volume data/other_rock.npy --backend opengl --interactive
+python src/main.py --volume data/other_rock.npy --backend opengl --method adaptive --output other_rock.png
+```
+
+If you already have a boolean mask with `True` for solid rock, save it as `np.save("data/other_rock.npy", rock_mask.astype(np.uint8) * 255)`. Grayscale scans need segmentation first. Use equal voxel spacing across the three axes to preserve physical proportions in the render.
