@@ -2,7 +2,7 @@
 
 ## Members
 - William Alexander (2306226914)
-- Bayu (...)
+- Ahmad Anggara Bayuadji Prawirosoenoto (2406495514)
 - Adam (...)
 - Randra (...)
 
