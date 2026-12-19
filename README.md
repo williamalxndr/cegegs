@@ -8,7 +8,7 @@
 
 ## Project Description
 
-Digital Rock Explorer will compare fixed-step ray marching, empty-space skipping, and adaptive stepping on the same Bentheimer sandstone volume.
+Digital Rock Explorer compares fixed-step ray marching, empty-space skipping, adaptive stepping, and two-level hierarchical stepping on the same Bentheimer sandstone volume.
 
 
 
@@ -32,9 +32,9 @@ python src/main.py --interactive
 python src/main.py --compare
 ```
 
-The viewer provides orbit, tilt, zoom, and opacity sliders. Use the radio buttons to switch between rock and pores and compare the three ray marching methods from the same angle. The viewer renders at 128 × 128 for quicker updates. PNG exports and comparisons use 256 × 256.
+The viewer provides orbit, tilt, zoom, and opacity sliders. Use the radio buttons to switch between rock and pores and compare the ray marching methods from the same angle. The viewer renders at 128 × 128 for quicker updates. PNG exports and comparisons use 256 × 256.
 
-For an angled PNG, use `--method fixed_step`, `--method skipping`, or `--method adaptive`. Add `--material pores` to display pore space. The comparison reports CPU render time, the number of volume samples, and the largest RGB difference from fixed-step rendering. CPU timings include camera setup and any brick preprocessing.
+For an angled PNG, use `--method fixed_step`, `--method skipping`, `--method adaptive`, or `--method hierarchical`. Add `--material pores` to display pore space. The comparison reports CPU render time, the number of volume samples, and the largest RGB difference from fixed-step rendering. CPU timings include camera setup and any brick preprocessing.
 
 ## OpenGL rendering
 
@@ -44,10 +44,14 @@ Install ModernGL in the project environment, then select the OpenGL backend. The
 python -m pip install moderngl
 python src/main.py --backend opengl --interactive
 python src/main.py --backend opengl --compare
-python src/main.py --backend opengl --method adaptive --output bentheimer_opengl.png
+python src/main.py --backend opengl --method hierarchical --output bentheimer_opengl.png
 ```
 
-The OpenGL fragment shader implements all three marching methods. The viewer displays the rendered image with Matplotlib. OpenGL comparison times include drawing and reading the result back to Python. The volume and brick textures are uploaded once before timing.
+The OpenGL fragment shader implements all four marching methods. The viewer displays the rendered image with Matplotlib. OpenGL comparison times include drawing and reading the result back to Python. The volume and brick textures are uploaded once before timing.
+
+## Hierarchical stepping
+
+The original adaptive mode uses one level of `8 x 8 x 8` bricks. A mixed brick uses the fixed-step sample positions throughout. Hierarchical mode also checks the `4 x 4 x 4` subbrick under the current sample when the parent brick is mixed. It skips a transparent subbrick, composites a uniform visible subbrick in one step with opacity correction, and uses the original fine steps in a mixed subbrick. All jumps return to the fixed-step sample grid. A second min/max texture and additional lookups in mixed bricks trade memory and per-step cost for fewer volume samples.
 
 ## Benchmark adaptive ray marching
 
@@ -57,11 +61,11 @@ After setting up the Bentheimer data and ModernGL, run from the repository root.
 python src/benchmark.py --output results/benchmark.csv --images results/renders
 ```
 
-The benchmark renders three fixed camera views in rock and pore modes using all three methods. Within each view, the methods share the same camera, opacity, and resolution. The defaults are 256 x 256 pixels, five warm-up renders, and 20 timed renders per configuration. Use `--backend cpu` for NumPy or `--volume data/other_rock.npy` for another segmented volume. Use separate output paths when comparing backends.
+The benchmark renders three fixed camera views in rock and pore modes using all four methods. Within each view, the methods share the same camera, opacity, and resolution. The defaults are 256 x 256 pixels, five warm-up renders, and 20 timed renders per configuration. Use `--backend cpu` for NumPy or `--volume data/other_rock.npy` for another segmented volume. Use separate output paths when comparing backends.
 
-The CSV contains 18 rows with median render time, volume sample count, maximum RGB difference from the matching fixed-step image, and counts of rock, pore, and mixed bricks. A `speedup_vs_skipping` above 1 means the method was faster than empty-space skipping in that view and material. OpenGL times include camera setup, drawing, and image readback. Texture upload and file exports are outside the timed runs. CPU timings include the renderer's per-call brick preprocessing for the accelerated methods.
+The CSV contains 24 rows with median render time, volume sample count, maximum RGB difference from the matching fixed-step image, and counts of rock, pore, and mixed parent bricks. A `speedup_vs_adaptive` above 1 for the hierarchical method means it was faster than the original adaptive method in that view and material. `speedup_vs_skipping` uses empty-space skipping as the reference. OpenGL times include camera setup, drawing, and image readback. Texture upload and file exports are outside the timed runs. CPU timings include the renderer's per-call brick preprocessing for the accelerated methods.
 
-The optional image directory contains the matched PNGs and error maps for skipping and adaptive. Each error map shows the largest absolute RGB-channel difference per pixel and saturates at `1/255` on the normalized RGB scale. The CSV records the actual maximum without clipping.
+The optional image directory contains the matched PNGs and error maps against fixed-step. Each error map shows the largest absolute RGB-channel difference per pixel and saturates at `1/255` on the normalized RGB scale. The CSV records the actual maximum without clipping.
 
 ## Render another rock
 

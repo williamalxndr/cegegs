@@ -1,14 +1,15 @@
 """Render the rock volume using the selected ray marching method."""
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, get_args
 
 import numpy as np
 from numpy.typing import NDArray
 
-RenderMethod = Literal["fixed_step", "skipping", "adaptive"]
+RenderMethod = Literal["fixed_step", "skipping", "adaptive", "hierarchical"]
 
 BRICK_SIZE = 8
+SUBBRICK_SIZE = BRICK_SIZE // 2
 PORE_OPACITY = np.float32(0.08)
 PORE_COLOR = np.array([0.2, 0.55, 1.0], dtype=np.float32)
 Material = Literal["rock", "pores"]
@@ -41,7 +42,7 @@ def render_view(
 ) -> RenderResult:
     """March orthographic rays through the volume in (z, y, x) coordinates."""
     _validate_volume(volume)
-    if method not in ("fixed_step", "skipping", "adaptive"):
+    if method not in get_args(RenderMethod):
         raise ValueError(f"Unknown render method: {method}")
     if material not in ("rock", "pores") or not 0 <= opacity <= 1:
         raise ValueError("Expected rock or pores and opacity in [0, 1]")
@@ -83,6 +84,10 @@ def render_view(
         minima, maxima = _brick_bounds(volume)
         empty = (maxima == 0) if material == "rock" else (minima == 255)
         uniform = minima == maxima
+    if method == "hierarchical":
+        sub_minima, sub_maxima = _brick_bounds(volume, SUBBRICK_SIZE)
+        sub_empty = (sub_maxima == 0) if material == "rock" else (sub_minima == 255)
+        sub_uniform = sub_minima == sub_maxima
 
     while active.size:
         t = entry[active] + (indices[active] + 0.5) * steps[active]
@@ -95,11 +100,22 @@ def render_view(
             brick_indices = tuple(bricks.T)
             visible = ~empty[brick_indices]
             jump = ~visible
-            if method == "adaptive":
-                jump = jump | uniform[brick_indices]
+            if method == "hierarchical":
+                # Only mixed parent bricks need a subbrick lookup.
+                refine = ~uniform[brick_indices]
+                sub_indices = tuple((voxels[refine] // SUBBRICK_SIZE).T)
+                visible[refine] = ~sub_empty[sub_indices]
+                jump = ~refine
+                jump[refine] = sub_uniform[sub_indices]
+            elif method == "adaptive":
+                jump |= uniform[brick_indices]
             if jump.any():
                 lower = bricks[jump] * BRICK_SIZE
-                upper = np.minimum(lower + BRICK_SIZE, shape)
+                size = BRICK_SIZE
+                if method == "hierarchical":
+                    size = np.where(refine[jump, None], SUBBRICK_SIZE, BRICK_SIZE)
+                    lower = (voxels[jump] // size) * size
+                upper = np.minimum(lower + size, shape)
                 face = np.where(direction > 0, upper, lower)
                 distance = ((face[:, moving] - points[jump][:, moving]) / direction[moving]).min(axis=1)
                 remaining = limits[active[jump]] - indices[active[jump]]
@@ -139,15 +155,17 @@ def _camera_rays(shape: NDArray[np.intp], camera: Camera) -> tuple[NDArray, NDAr
 def _camera_basis(camera: Camera) -> tuple[NDArray, NDArray, NDArray]:
     yaw, pitch = np.deg2rad([camera.yaw, camera.pitch])
     direction = np.array([np.cos(pitch) * np.cos(yaw), np.sin(pitch), np.cos(pitch) * np.sin(yaw)])
+    # Keep coordinates constant on axes that slab intersection treats as parallel.
+    direction[np.abs(direction) <= 1e-12] = 0
     right = np.array([-np.sin(yaw), 0, np.cos(yaw)])
     down = np.array([-np.sin(pitch) * np.cos(yaw), np.cos(pitch), -np.sin(pitch) * np.sin(yaw)])
     return direction, right, down
 
 
-def _brick_bounds(volume: NDArray[np.uint8]) -> tuple[NDArray, NDArray]:
+def _brick_bounds(volume: NDArray[np.uint8], size: int = BRICK_SIZE) -> tuple[NDArray, NDArray]:
     minima = maxima = volume
     for axis, length in enumerate(volume.shape):
-        starts = np.arange(0, length, BRICK_SIZE)
+        starts = np.arange(0, length, size)
         minima = np.minimum.reduceat(minima, starts, axis=axis)
         maxima = np.maximum.reduceat(maxima, starts, axis=axis)
     return minima, maxima
@@ -163,6 +181,8 @@ def render(
         return skipping_ray_marching(volume)
     elif method == "adaptive":
         return adaptive_ray_marching(volume)
+    elif method == "hierarchical":
+        return _march_bricks(volume, adaptive=True, hierarchical=True)
     raise ValueError(f"Unknown render method: {method}")
 
 
@@ -208,48 +228,71 @@ def adaptive_ray_marching(volume: NDArray[np.uint8]) -> NDArray[np.float32]:
 
 
 def _march_bricks(
-    volume: NDArray[np.uint8], *, adaptive: bool
+    volume: NDArray[np.uint8], *, adaptive: bool, hierarchical: bool = False,
 ) -> NDArray[np.float32]:
     opacity = _empty_opacity(volume)
-    depth, height, width = volume.shape
-    rows = np.arange(0, height, BRICK_SIZE)
-    columns = np.arange(0, width, BRICK_SIZE)
-
-    for z in range(0, depth, BRICK_SIZE):
-        slab = volume[z:z + BRICK_SIZE]
-        # The minimum identifies fully transparent bricks. Nearest-neighbor
-        # sampling uses only voxels inside each brick, including at the edges.
-        minima = np.minimum.reduceat(
-            np.minimum.reduceat(slab.min(axis=0), rows, axis=0), columns, axis=1
+    for z in range(0, volume.shape[0], BRICK_SIZE):
+        _march_slab(
+            opacity, volume[z:z + BRICK_SIZE], BRICK_SIZE,
+            adaptive=adaptive, refine=hierarchical,
         )
-        fine = minima < 255
-        if adaptive and fine.any():
-            maxima = np.maximum.reduceat(
-                np.maximum.reduceat(slab.max(axis=0), rows, axis=0), columns, axis=1
-            )
-            uniform = fine & (minima == maxima)
-            fine &= ~uniform
-            if uniform.any():
-                pixels = _brick_pixel_mask(uniform, height, width)
-                accumulated = opacity[pixels]
-                _composite(accumulated, slab[0, pixels], step=slab.shape[0])
-                opacity[pixels] = accumulated
-
-        if fine.all():
-            for layer in slab:
-                _composite(opacity, layer)
-        elif fine.any():
-            pixels = _brick_pixel_mask(fine, height, width)
-            accumulated = opacity[pixels]
-            for layer in slab:
-                _composite(accumulated, layer[pixels])
-            opacity[pixels] = accumulated
-
     return opacity[..., None] * PORE_COLOR
 
 
-def _brick_pixel_mask(
-    bricks: NDArray[np.bool_], height: int, width: int
+def _march_slab(
+    opacity: NDArray[np.float32], slab: NDArray[np.uint8], size: int, *,
+    adaptive: bool, refine: bool = False, active: NDArray[np.bool_] | None = None,
+) -> None:
+    height, width = opacity.shape
+    rows = np.arange(0, height, size)
+    columns = np.arange(0, width, size)
+    minima = np.minimum.reduceat(
+        np.minimum.reduceat(slab.min(axis=0), rows, axis=0), columns, axis=1
+    )
+    fine = minima < 255
+    if active is not None:
+        fine &= active
+    if not fine.any():
+        return
+
+    if adaptive:
+        maxima = np.maximum.reduceat(
+            np.maximum.reduceat(slab.max(axis=0), rows, axis=0), columns, axis=1
+        )
+        uniform = fine & (minima == maxima)
+        fine &= ~uniform
+        if uniform.any():
+            pixels = _expand_brick_mask(uniform, size, opacity.shape)
+            accumulated = opacity[pixels]
+            _composite(accumulated, slab[0, pixels], step=slab.shape[0])
+            opacity[pixels] = accumulated
+
+    if not fine.any():
+        return
+    if refine:
+        sub_shape = (
+            (height + SUBBRICK_SIZE - 1) // SUBBRICK_SIZE,
+            (width + SUBBRICK_SIZE - 1) // SUBBRICK_SIZE,
+        )
+        sub_active = _expand_brick_mask(fine, size // SUBBRICK_SIZE, sub_shape)
+        for z in range(0, slab.shape[0], SUBBRICK_SIZE):
+            _march_slab(
+                opacity, slab[z:z + SUBBRICK_SIZE], SUBBRICK_SIZE,
+                adaptive=True, active=sub_active,
+            )
+    elif fine.all():
+        for layer in slab:
+            _composite(opacity, layer)
+    else:
+        pixels = _expand_brick_mask(fine, size, opacity.shape)
+        accumulated = opacity[pixels]
+        for layer in slab:
+            _composite(accumulated, layer[pixels])
+        opacity[pixels] = accumulated
+
+
+def _expand_brick_mask(
+    bricks: NDArray[np.bool_], scale: int, shape: tuple[int, int],
 ) -> NDArray[np.bool_]:
-    """Expand brick flags to the pixels whose rays cross those bricks."""
-    return bricks.repeat(BRICK_SIZE, axis=0).repeat(BRICK_SIZE, axis=1)[:height, :width]
+    """Expand brick flags to pixels or subbricks and trim partial edges."""
+    return bricks.repeat(scale, axis=0).repeat(scale, axis=1)[:shape[0], :shape[1]]

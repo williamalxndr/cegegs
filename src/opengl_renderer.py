@@ -9,12 +9,12 @@ from numpy.typing import NDArray
 
 if __package__:
     from .renderer import (
-        BRICK_SIZE, PORE_COLOR, ROCK_COLOR, Camera, Material, RenderMethod,
+        BRICK_SIZE, SUBBRICK_SIZE, PORE_COLOR, ROCK_COLOR, Camera, Material, RenderMethod,
         RenderResult, _brick_bounds, _camera_basis, _validate_volume,
     )
 else:
     from renderer import (
-        BRICK_SIZE, PORE_COLOR, ROCK_COLOR, Camera, Material, RenderMethod,
+        BRICK_SIZE, SUBBRICK_SIZE, PORE_COLOR, ROCK_COLOR, Camera, Material, RenderMethod,
         RenderResult, _brick_bounds, _camera_basis, _validate_volume,
     )
 
@@ -53,8 +53,12 @@ def opengl_renderer(volume: NDArray[np.uint8]):
         bounds = np.stack(_brick_bounds(volume), axis=-1)
         bricks = context.texture3d(bounds.shape[:3][::-1], 2, bounds.tobytes(), dtype="u1")
         resources.append(bricks)
+        sub_bounds = np.stack(_brick_bounds(volume, SUBBRICK_SIZE), axis=-1)
+        subbricks = context.texture3d(sub_bounds.shape[:3][::-1], 2, sub_bounds.tobytes(), dtype="u1")
+        resources.append(subbricks)
         program["volume_texture"].value = 0
         program["brick_texture"].value = 1
+        program["subbrick_texture"].value = 2
         program["volume_shape"].value = volume.shape
         program["brick_size"].value = BRICK_SIZE
 
@@ -82,6 +86,8 @@ def opengl_renderer(volume: NDArray[np.uint8]):
                 context.viewport = (0, 0, *size)
                 texture.use(0)
                 bricks.use(1)
+                if method == "hierarchical":
+                    subbricks.use(2)
                 program["ray_direction"].value = tuple(direction)
                 program["camera_right"].value = tuple(right)
                 program["camera_down"].value = tuple(down)

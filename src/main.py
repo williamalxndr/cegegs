@@ -33,7 +33,7 @@ def main() -> None:
     )
     parser.add_argument("--view", action="store_true", help="Save an angled view with --output")
     parser.add_argument("--interactive", action="store_true", help="Open the orbit viewer")
-    parser.add_argument("--compare", action="store_true", help="Compare the three methods at the same angle")
+    parser.add_argument("--compare", action="store_true", help="Compare the methods at the same angle")
     parser.add_argument("--material", choices=get_args(Material), default="rock")
     parser.add_argument(
         "--backend", choices=("cpu", "opengl"), default="cpu",
@@ -94,7 +94,7 @@ def _render_outputs(args, volume, draw_view, backend: str) -> None:
                 reference = result.image
             error = float(np.max(np.abs(result.image - reference)))
             print(
-                f"{method:10s} {elapsed:.3f} s {backend} | "
+                f"{method:12s} {elapsed:.3f} s {backend} | "
                 f"{result.samples:,} samples | max RGB error {error:.2g}"
             )
 

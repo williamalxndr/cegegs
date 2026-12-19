@@ -2,6 +2,7 @@
 
 uniform usampler3D volume_texture;
 uniform usampler3D brick_texture;
+uniform usampler3D subbrick_texture;
 uniform ivec3 volume_shape;
 uniform int brick_size;
 uniform vec3 ray_direction;
@@ -62,12 +63,18 @@ void main() {
         int advance = 1;
         bool visible = true;
         if (method != 0) {
-            ivec3 brick = voxel / brick_size;
+            int size = brick_size;
+            ivec3 brick = voxel / size;
             uvec2 bounds = texelFetch(brick_texture, brick.zyx, 0).rg;
+            if (method == 3 && bounds.x != bounds.y) {
+                size = brick_size / 2;
+                brick = voxel / size;
+                bounds = texelFetch(subbrick_texture, brick.zyx, 0).rg;
+            }
             visible = transparent_value == 0u ? bounds.y != 0u : bounds.x != 255u;
-            if (!visible || (method == 2 && bounds.x == bounds.y)) {
-                ivec3 lower = brick * brick_size;
-                ivec3 upper = min(lower + brick_size, volume_shape);
+            if (!visible || (method >= 2 && bounds.x == bounds.y)) {
+                ivec3 lower = brick * size;
+                ivec3 upper = min(lower + size, volume_shape);
                 float distance = 1e30;
                 for (int axis = 0; axis < 3; ++axis) {
                     float direction = ray_direction[axis];

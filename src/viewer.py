@@ -62,7 +62,8 @@ def show_viewer(
     methods = get_args(RenderMethod)
     materials = get_args(Material)
     method_labels = {
-        "fixed_step": "Fixed step", "skipping": "Empty-space skipping", "adaptive": "Adaptive"
+        "fixed_step": "Fixed step", "skipping": "Empty-space skipping",
+        "adaptive": "Adaptive", "hierarchical": "Hierarchical",
     }
     method_axes = figure.add_subplot(controls[0])
     method_axes.set_title("Method", loc="left")

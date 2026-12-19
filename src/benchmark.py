@@ -111,7 +111,7 @@ def main() -> None:
                         error = float(difference.max())
                         speedup = times["skipping"] / times[method]
                         print(
-                            f"  {method:10s} {times[method]:9.3f} ms | {result.samples:>12,} samples"
+                            f"  {method:12s} {times[method]:9.3f} ms | {result.samples:>12,} samples"
                             f" | max RGB error {error:.3g}"
                         )
                         rows.append({
@@ -120,6 +120,7 @@ def main() -> None:
                             "yaw": yaw, "pitch": pitch, "zoom": camera.zoom, "opacity": OPACITY,
                             "material": material, "method": method, "warmup": args.warmup, "runs": args.runs,
                             "median_ms": times[method], "speedup_vs_skipping": speedup,
+                            "speedup_vs_adaptive": times["adaptive"] / times[method],
                             "samples": result.samples, "max_rgb_error_vs_fixed_step": error,
                             "brick_size": BRICK_SIZE, "rock_bricks": rock, "pore_bricks": pores,
                             "mixed_bricks": mixed,
