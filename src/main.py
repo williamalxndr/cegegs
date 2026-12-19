@@ -1,17 +1,16 @@
 """Inspect or render a rock volume."""
 
 import argparse
-import json
 from functools import partial
 from pathlib import Path
 from time import perf_counter
 from typing import get_args
 
 if __package__:
-    from .dataset import load_crop, prepare_crop
+    from .dataset import bentheimer_crop_path, load_crop, load_segmented_volume
     from .renderer import Camera, Material, RenderMethod, render, render_view
 else:
-    from dataset import load_crop, prepare_crop
+    from dataset import bentheimer_crop_path, load_crop, load_segmented_volume
     from renderer import Camera, Material, RenderMethod, render, render_view
 
 
@@ -44,19 +43,14 @@ def main() -> None:
     if args.view and args.output is None:
         parser.error("--view requires --output")
 
-    if args.volume is None:
-        volume = load_crop(_bentheimer_crop_path())
-    else:
-        import numpy as np
-
-        if args.volume.suffix.lower() != ".npy":
-            parser.error("--volume requires a .npy file")
-        try:
-            volume = load_crop(args.volume)
-        except (OSError, ValueError) as exc:
-            parser.error(f"Could not load {args.volume}: {exc}")
-        if not volume.size or np.any((volume != 0) & (volume != 255)):
-            parser.error("--volume requires a nonempty volume with labels 0 (pore) and 255 (rock)")
+    try:
+        if args.volume is None:
+            volume = load_crop(bentheimer_crop_path())
+        else:
+            volume = load_segmented_volume(args.volume)
+    except (OSError, ValueError, KeyError) as exc:
+        source = args.volume or "Bentheimer crop"
+        parser.error(f"Could not load {source}: {exc}")
 
     print(f"Volume shape (z, y, x): {volume.shape}")
     print(f"Data type: {volume.dtype}")
@@ -75,20 +69,6 @@ def main() -> None:
             parser.exit(1, f"{exc}\n")
     else:
         _render_outputs(args, volume, partial(render_view, volume), "CPU")
-
-
-def _bentheimer_crop_path() -> Path:
-    data_dir = Path(__file__).resolve().parents[1] / "data"
-    metadata_path = data_dir / "bentheimer.json"
-    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-    crop_path = data_dir / metadata["crop"]["file"]
-    if crop_path.is_file():
-        return crop_path
-
-    raw_path = data_dir / metadata["file"]
-    if not raw_path.is_file():
-        raise SystemExit(f"Place {raw_path.name} in {data_dir} to create the crop.")
-    return prepare_crop(metadata_path)
 
 
 def _render_outputs(args, volume, draw_view, backend: str) -> None:
