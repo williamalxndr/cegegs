@@ -1,0 +1,609 @@
+%% Technical report, CSCE604029 Computer Graphics final project.
+%% Based on the ACM acmart template (acmtog format), see acmtog-template.tex.
+\documentclass[acmtog,nonacm]{acmart}
+
+\usepackage{booktabs}
+\usepackage{subcaption}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+
+\AtBeginDocument{%
+  \providecommand\BibTeX{{Bib\TeX}}}
+
+\citestyle{acmauthoryear}
+\graphicspath{{../results/figures/}}
+
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\method}[1]{\textsc{#1}}
+
+\begin{document}
+
+\title{Digital Rock Explorer: Lossless Brick-Based Acceleration of Ray Marching for Pore-Scale Sandstone Volumes}
+
+\author{Adam Caldipawell Sembiring}
+\affiliation{%
+  \institution{NPM 2306227160, Fakultas Ilmu Komputer, Universitas Indonesia}
+  \country{Indonesia}}
+\author{Ahmad Anggara Bayuadji P.}
+\affiliation{%
+  \institution{NPM 2406495514, Fakultas Ilmu Komputer, Universitas Indonesia}
+  \country{Indonesia}}
+\author{William Alexander}
+\affiliation{%
+  \institution{NPM 2306226914, Fakultas Ilmu Komputer, Universitas Indonesia}
+  \country{Indonesia}}
+\author{Fairuz Akhtar Randrasyah}
+\affiliation{%
+  \institution{NPM 2406403955, Fakultas Ilmu Komputer, Universitas Indonesia}
+  \country{Indonesia}}
+
+\renewcommand{\shortauthors}{Sembiring, Bayuadji, Alexander, and Randrasyah}
+
+\begin{abstract}
+Micro-CT scans of sandstone are large binary volumes in which thin pores and grain
+boundaries carry the information that geoscientists need. Ray marching can show both the
+solid matrix and the pore network, but a fixed step samples every voxel on every ray,
+including long runs of empty or uniform material. We present Digital Rock Explorer, an
+interactive viewer for the Bentheimer sandstone dataset with a NumPy CPU renderer and an
+OpenGL fragment-shader renderer. Each implements three methods: a fixed-step baseline,
+empty-space skipping over $8^3$ bricks, and an adaptive method that also replaces the
+samples in a uniform visible brick with one sample of length-corrected opacity. Because
+samples stay on the fixed-step grid and the opacity correction is exact for constant
+segments, both accelerations are lossless. Over 24 random views of a $256^3$ crop, the
+largest RGB difference from the baseline is 0 on the CPU and below $4\times10^{-7}$ on
+the GPU, and no synthetic one-voxel pore is lost. Adaptive marching takes 50\,\% fewer
+samples in rock mode and 59\,\% fewer in pore mode. Fewer samples do not automatically
+mean less time. On the CPU, whose wavefront implementation drops finished rays at every
+step, adaptive marching is 1.13--1.21$\times$ faster once the brick table is cached, but
+recomputing the table every frame cancels the gain. On an Apple~M1 GPU, both accelerations
+run at only 0.52--0.99$\times$ the speed of the baseline, because every step reads the
+brick table and rays in a SIMD group diverge. A brick-size sweep and crops of up to
+$512^3$ voxels confirm these trends.
+\end{abstract}
+
+\keywords{volume rendering, ray marching, empty-space skipping, adaptive sampling, digital rock, micro-CT, GPU}
+
+\begin{teaserfigure}
+  \centering
+  \begin{subfigure}{0.24\textwidth}\includegraphics[width=\linewidth]{render_rock_default.png}\caption{Rock, default view}\end{subfigure}\hfill
+  \begin{subfigure}{0.24\textwidth}\includegraphics[width=\linewidth]{render_pores_default.png}\caption{Pores, default view}\end{subfigure}\hfill
+  \begin{subfigure}{0.24\textwidth}\includegraphics[width=\linewidth]{render_rock_steep.png}\caption{Rock, steep view}\end{subfigure}\hfill
+  \begin{subfigure}{0.24\textwidth}\includegraphics[width=\linewidth]{render_pores_steep.png}\caption{Pores, steep view}\end{subfigure}
+  \caption{The $256^3$ Bentheimer sandstone crop (0.77\,mm on a side) rendered with the
+  adaptive method on the GPU at $512\times512$ pixels. In rock mode the solid grains are
+  opaque and the pores transparent; pore mode inverts the transfer function to show the
+  connected pore network. The fixed-step and skipping methods give the same images.}
+  \label{fig:teaser}
+\end{teaserfigure}
+
+\maketitle
+
+%% ---------------------------------------------------------------------------
+\section{Introduction}
+
+Digital rock physics replaces laboratory core floods with simulations on micro-CT images
+of rock samples~\cite{blunt2013porescale}. A typical scan is a cube of $1000^3$ voxels,
+segmented into pore space and solid grains. Before anyone simulates flow through such a
+sample, they look at it: whether the pores are connected, how large the throats are,
+and whether the segmentation looks plausible. Slice viewers show one plane at a time;
+a 3D view of the pore network is more informative, but it requires rendering a large volume
+fast enough to rotate it interactively.
+
+Direct volume rendering by ray marching~\cite{levoy1988display,drebin1988volume} is the
+natural tool: every pixel casts a ray, samples the volume at regular steps, maps each
+sample to colour and opacity with a transfer function, and composites the samples front
+to back~\cite{porter1984compositing,max1995optical}. The cost is proportional to the
+number of samples. A fixed step of one voxel samples every voxel along the ray, even when
+a whole region is transparent (pores in rock mode) or constant (the inside of a grain).
+Larger steps are cheaper but can step over a one-voxel pore throat.
+
+Our project builds an interactive viewer for the Bentheimer sandstone
+dataset~\cite{muljadi2015dataset} and uses it to answer a specific question: \emph{how
+much work can brick-level acceleration remove from the ray marcher without changing the
+image, and does the reduction in samples become a reduction in time?} We implement three
+methods on a CPU and a GPU backend:
+\begin{itemize}
+  \item \method{Fixed step}: equal segments of at most one voxel, one sample per segment.
+  \item \method{Skipping}: \method{fixed step}, but rays jump over bricks of $8^3$ voxels
+        whose transfer function is zero everywhere~\cite{levoy1990efficient,kruger2003acceleration}.
+  \item \method{Adaptive}: \method{skipping}, plus one sample for a whole uniform visible
+        brick, composited with an opacity corrected for the distance it represents.
+\end{itemize}
+Our contributions are (1) a renderer in which both accelerations are exact, not
+approximate, for segmented data, with an argument for why and measurements that confirm it;
+(2) matching CPU and OpenGL implementations of all three methods behind one interface with
+an interactive viewer; and (3) an evaluation of correctness, sample counts, frame time,
+brick size and volume size. The evaluation includes a negative result: the 50--59\,\%
+reduction in samples makes the CPU renderer up to 1.21$\times$ faster, but makes the GPU
+renderer slower, and we analyse why.
+
+%% ---------------------------------------------------------------------------
+\section{Related Work}
+
+\paragraph{Direct volume rendering}
+Levoy~\shortcite{levoy1988display} and Drebin et al.~\shortcite{drebin1988volume}
+introduced rendering of sampled scalar fields by classifying samples with a transfer
+function and compositing them along rays. Max~\shortcite{max1995optical} derived the
+emission--absorption model that front-to-back compositing approximates, and the
+\emph{over} operator of Porter and Duff~\shortcite{porter1984compositing} is the
+compositing step. Engel et al.~\shortcite{engel2006realtime} describe the GPU versions of
+these methods, including opacity correction for variable step lengths, which we use.
+
+\paragraph{Acceleration}
+Levoy~\shortcite{levoy1990efficient} accelerated volume ray tracing with a pyramid of
+occupancy flags to skip empty space and with early ray termination; Danskin and
+Hanrahan~\shortcite{danskin1992fast} added adaptive sampling driven by homogeneity in a
+pyramid. Kr\"uger and Westermann~\shortcite{kruger2003acceleration} brought empty-space
+skipping and early termination to GPU ray casting. Amanatides and
+Woo~\shortcite{amanatides1987fast} give the standard grid traversal that we simplify to a
+single brick-exit computation. Beyer et al.~\shortcite{beyer2015star} survey large-scale
+GPU volume rendering, and SparseLeap~\cite{hadwiger2018sparseleap} is a recent empty-space
+skipping method that rasterises occupancy geometry to avoid per-sample traversal cost.
+Recent work on volumetric level of detail, such as Gabor
+Fields~\cite{condor2026gabor}, trades accuracy for cost in a controlled way; our methods
+instead keep the image exact. The ideas of skipping and homogeneity-based adaptive steps are
+well established. Our contribution is an implementation for segmented rock data in
+which both are lossless, and a controlled comparison on CPU and GPU.
+
+\paragraph{Digital rock}
+Blunt et al.~\shortcite{blunt2013porescale} review pore-scale imaging and modelling. The
+Bentheimer dataset we use~\cite{muljadi2015dataset} was published with a study of
+non-Darcy flow~\cite{muljadi2016nondarcy}; we use only its segmented image.
+
+%% ---------------------------------------------------------------------------
+\section{Method}
+
+\subsection{Data and coordinates}
+The volume $V$ is a $256^3$ array of 8-bit labels indexed $(z, y, x)$, with $V=0$ for pore
+and $V=255$ for solid rock. It is the centre crop, starting at voxel $(372,372,372)$, of the
+$1000^3$ DRP-11 volume with a spacing of 3.0035\,\textmu m, so it covers 0.77\,mm per
+side. Voxel $\mathbf{i}$ occupies the unit cube $[\mathbf{i}, \mathbf{i}+1)$ and all
+computations use voxel units in $(z,y,x)$ order.
+
+\subsection{Camera and ray--box intersection}
+The orbit camera is orthographic. For yaw $\theta$ and pitch $\phi$ the view direction,
+right and down vectors are
+\begin{align}
+  \mathbf{d} &= (\cos\phi\cos\theta,\ \sin\phi,\ \cos\phi\sin\theta), \nonumber\\
+  \mathbf{r} &= (-\sin\theta,\ 0,\ \cos\theta), \\
+  \mathbf{u} &= (-\sin\phi\cos\theta,\ \cos\phi,\ -\sin\phi\sin\theta). \nonumber
+\end{align}
+The image plane has width $W = \lVert \mathrm{shape}\rVert / \textit{zoom}$, so the whole
+cube fits at zoom 1. Pixel $(i,j)$ of an $n\times n$ image casts the ray
+$\mathbf{p}(t) = \mathbf{o}_{ij} + t\mathbf{d}$ with
+$\mathbf{o}_{ij} = \mathbf{c} + a_j\mathbf{r} + a_i\mathbf{u}$,
+$a_k = \bigl((k+\tfrac12)/n - \tfrac12\bigr) W$ and $\mathbf{c}$ the centre of the volume.
+The ray enters and leaves the box $[0, \mathrm{shape}]$ at
+\begin{equation}
+  t_\mathrm{in} = \max_a \min(t_a^0, t_a^1), \qquad
+  t_\mathrm{out} = \min_a \max(t_a^0, t_a^1),
+\end{equation}
+with $t_a^{0} = -o_a/d_a$ and $t_a^{1} = (\mathrm{shape}_a - o_a)/d_a$ (slab method). Axes
+with $|d_a| < 10^{-12}$ are left out and the ray misses if its origin lies outside that
+slab. A ray hits if $t_\mathrm{out} > t_\mathrm{in}$. The axis that attains
+$t_\mathrm{in}$ identifies the cube face the ray enters through.
+
+\subsection{Fixed-step ray marching}
+Each ray is divided into $N = \lceil t_\mathrm{out} - t_\mathrm{in}\rceil$ equal segments
+of length $h = (t_\mathrm{out} - t_\mathrm{in})/N \le 1$ voxel, and sample $k$ is taken at
+the segment midpoint
+\begin{equation}
+  t_k = t_\mathrm{in} + (k + \tfrac12)\,h, \qquad k = 0,\dots,N-1,
+\end{equation}
+by nearest-neighbour lookup $v_k = V[\lfloor \mathbf{p}(t_k)\rfloor]$. Nearest-neighbour
+sampling keeps the categorical labels intact; interpolated labels between 0 and 255 have no
+physical meaning. The transfer function has two modes. In \emph{rock} mode the
+transparent label is $v_\varnothing = 0$, in \emph{pore} mode $v_\varnothing = 255$, and the
+sample strength is $s_k = |v_k - v_\varnothing|/255 \in \{0,1\}$. With a user opacity
+$\alpha_0$ per voxel length (default 0.1), the opacity of a segment of length $\ell$ is
+\begin{equation}
+  \alpha(s, \ell) = 1 - (1 - \alpha_0 s)^{\ell},
+  \label{eq:opacity}
+\end{equation}
+the standard opacity correction for step length~\cite{engel2006realtime}. Samples are
+composited front to back,
+\begin{equation}
+  A \leftarrow A + (1 - A)\,\alpha(s_k, h).
+  \label{eq:composite}
+\end{equation}
+Because each material has a single colour $\mathbf{c}_m$ (sand for rock, blue for pores),
+only the accumulated opacity $A$ is needed. The pixel colour is
+\begin{equation}
+  \mathbf{C} = A \cdot L_f \cdot D \cdot \mathbf{c}_m,\quad
+  D = 0.45 + 0.55\,e^{-(t_\mathrm{first} - t_\mathrm{in})/(0.2\, \max \mathrm{shape})},
+\end{equation}
+where $L_f \in \{0.90, 1.0, 0.72\}$ is a fixed brightness for the entry face (the $z$, $y$
+or $x$ face) and $D$ is a depth cue based on the first visible sample $t_\mathrm{first}$.
+These two terms replace gradient shading and make the three visible faces and the depth of
+pore walls readable. There is no early ray termination, so all three methods do the same
+integration.
+
+\subsection{Bricks}
+The volume is divided into bricks of $B^3$ voxels ($B = 8$ unless stated otherwise). For
+each brick we store the minimum and maximum label, computed with
+\texttt{numpy.minimum.reduceat} along each axis. For a given mode a brick is
+\emph{transparent} if every voxel has strength 0 (max $=0$ in rock mode, min $=255$ in pore
+mode), \emph{uniform visible} if min $=$ max and it is not transparent, and \emph{mixed}
+otherwise. Because sampling is nearest-neighbour, the value at any point inside a brick is
+one of that brick's voxels, so no interpolation halo is required.
+
+\subsection{Empty-space skipping}
+When sample $k$ lies in a transparent brick with bounds $[\mathbf{l}, \mathbf{l}+B)$, the
+ray does not read the volume. It computes the distance to the brick's exit face,
+\begin{equation}
+  \delta = \min_{a: |d_a|>10^{-12}} \frac{f_a - p_a(t_k)}{d_a},\quad
+  f_a = \begin{cases} l_a + B & d_a > 0\\ l_a & d_a < 0\end{cases}
+\end{equation}
+and advances by
+\begin{equation}
+  m = \operatorname{clamp}\bigl(\lceil \delta / h - \epsilon \rceil,\ 1,\ N - k\bigr)
+  \label{eq:advance}
+\end{equation}
+segments, so the next sample is $t_{k+m}$, the first sample of the fixed-step grid beyond
+the brick. The skipped samples all lie in the transparent brick, so each would have added
+$\alpha = 0$ in Equation~\ref{eq:composite}: skipping changes the work, not the image. We
+use $\epsilon = 10^{-9}$ on the CPU and $10^{-4}$ in single precision on the GPU.
+
+\subsection{Adaptive stepping in uniform bricks}
+In a uniform visible brick all $m$ samples from $t_k$ to the brick exit have the same
+strength $s$. Compositing them one by one gives
+\begin{align}
+  1 - A' &= (1 - A)\bigl(1 - \alpha(s,h)\bigr)^m = (1 - A)(1 - \alpha_0 s)^{hm} \nonumber\\
+         &= (1-A)\bigl(1 - \alpha(s, hm)\bigr),
+\end{align}
+so a single sample composited with the opacity of a segment of length $hm$
+(Equation~\ref{eq:opacity}) is exactly equivalent. The \method{adaptive} method takes this
+one sample, composites it with $\alpha(s, hm)$, and advances by $m$ (Equation~\ref{eq:advance}).
+Mixed bricks, which contain the pore--grain interfaces, keep the fine step. Since the first
+sample of a uniform brick is still taken at $t_k$, $t_\mathrm{first}$ and the depth cue are
+unchanged as well. The method is therefore lossless up to floating-point rounding; the
+only difference is that the GPU evaluates $(1-\alpha_0 s)^{hm}$ with one \texttt{pow}
+instead of $m$ multiplications.
+
+The approach follows the homogeneity idea of Danskin and
+Hanrahan~\shortcite{danskin1992fast}, but on segmented data with nearest-neighbour
+sampling the homogeneity test is exact, so unlike a gradient- or error-driven step size it
+cannot skip a thin feature: any brick that contains even one voxel of the other label is
+mixed and is sampled at the fine step.
+
+%% ---------------------------------------------------------------------------
+\section{Implementation}
+
+Figure~\ref{fig:pipeline} summarises the system. The renderer and viewer are about
+760 lines of Python and GLSL in \texttt{src/}; the evaluation scripts add about 700 lines.
+
+\begin{figure}
+  \centering
+  \begin{tikzpicture}[
+      node distance=3mm and 2mm,
+      box/.style={draw=black!60, rounded corners=2pt, align=center, font=\scriptsize,
+                  minimum height=8mm, inner sep=1.5pt, text width=15.5mm},
+      arr/.style={-{Stealth[length=1.6mm]}, black!70}]
+    \node[box] (raw) {Raw scan\\$1000^3$ \texttt{uint8}};
+    \node[box, right=of raw] (crop) {Centre crop\\$256^3$ \texttt{.npy}};
+    \node[box, right=of crop] (bricks) {Brick min/max\\$B^3$ voxels};
+    \node[box, right=of bricks] (cam) {Orbit camera\\rays + slab test};
+    \node[box, below=5mm of cam] (march) {Ray march\\fixed / skip / adaptive};
+    \node[box, left=of march] (comp) {Opacity correction,\\front-to-back};
+    \node[box, left=of comp] (shade) {Face light,\\depth cue};
+    \node[box, left=of shade] (out) {Viewer, PNG,\\sample counts};
+    \draw[arr] (raw) -- (crop); \draw[arr] (crop) -- (bricks); \draw[arr] (bricks) -- (cam);
+    \draw[arr] (cam) -- (march); \draw[arr] (march) -- (comp); \draw[arr] (comp) -- (shade);
+    \draw[arr] (shade) -- (out);
+  \end{tikzpicture}
+  \caption{System overview. The top row is preprocessing that runs once per volume; the
+  bottom row runs per frame, as a NumPy wavefront on the CPU or as a fragment shader on the GPU.}
+  \label{fig:pipeline}
+\end{figure}
+
+\paragraph{Data preparation (\texttt{dataset.py})} Memory-maps the 1\,GB raw file, checks
+its size and labels, extracts the centre crop and caches it as \texttt{.npy}. Any segmented
+\texttt{uint8} volume with labels 0 and 255 can be loaded instead.
+
+\paragraph{CPU renderer (\texttt{renderer.py})} Implements the camera, the slab test and
+all three methods in NumPy. Rather than looping over pixels, it marches all rays as a
+wavefront: each iteration takes one sample for every active ray, gathers the voxels with
+fancy indexing, computes the brick jumps for the rays that need them, and removes rays that
+have left the volume. The loop runs as many times as the longest ray needs samples.
+
+\paragraph{GPU renderer (\texttt{opengl\_renderer.py}, \texttt{ray\_march.frag})} Creates
+an off-screen OpenGL~3.3 context with ModernGL~\cite{moderngl}, uploads the volume as an
+8-bit unsigned integer 3D texture and the brick bounds as a two-channel 3D texture
+(once per volume), and draws a full-screen triangle. The fragment shader is a direct
+translation of the CPU loop: one ray per fragment, \texttt{texelFetch} for
+nearest-neighbour samples, and the method chosen by a uniform. It writes the colour to a
+32-bit float framebuffer and stores the number of samples of each pixel in the alpha
+channel, which gives exact per-pixel sample counts (Figure~\ref{fig:samplemaps}).
+
+\paragraph{Viewer (\texttt{viewer.py}, \texttt{main.py})} A Matplotlib window with
+orbit, tilt, zoom and opacity sliders and radio buttons for method and material, which
+re-renders at $128^2$ pixels on every change and shows the sample count and render time.
+The command line saves PNG renders and prints a three-method comparison.
+
+\paragraph{Evaluation (\texttt{benchmark.py}, \texttt{experiments.py})} Repeated timing in
+random method order with warm-up runs, correctness tests on synthetic volumes, random
+camera poses, a brick-size sweep, crop scaling and the figures of this report.
+
+\paragraph{Borrowed parts} NumPy~\cite{harris2020numpy} provides arrays,
+Matplotlib~\cite{hunter2007matplotlib} the window, widgets, image output and plots, and
+ModernGL with the system OpenGL driver the GPU context, textures and shader compilation.
+The dataset is by Muljadi~\shortcite{muljadi2015dataset} under ODC-By~1.0. Everything in
+the rendering path, namely the camera model, ray--box intersection, sampling, transfer
+function, compositing, brick construction, skipping, adaptive stepping and the shader, is
+our own. We used an AI assistant (Claude) to help with the evaluation scripts and with
+drafting this report; all code and results were checked by the group.
+
+%% ---------------------------------------------------------------------------
+\section{Results and Evaluation}
+
+All measurements were made on a MacBook with an Apple~M1 (8-core CPU, 7-core GPU), macOS~14.2,
+Python~3.15.2, NumPy~2.5.5, Matplotlib~3.11.2 and ModernGL~5.13.0 (OpenGL through
+Apple's Metal-based driver). Unless stated otherwise we use the $256^3$ crop, $B = 8$,
+opacity $\alpha_0 = 0.1$, and the default view (yaw $35^\circ$, pitch $25^\circ$, zoom 1)
+or a steep, zoomed view (yaw $-70^\circ$, pitch $60^\circ$, zoom 1.6). Times are wall-clock
+medians measured with \texttt{perf\_counter} after warm-up runs. GPU times include the draw
+call and reading the image back into NumPy, but not the one-time texture upload. The
+commands that produce every number and figure are listed in the repository README.
+
+\subsection{Correctness}
+
+We test that the accelerations do not change the image (Table~\ref{tab:correctness}).
+\emph{Closed form}: a solid $64^3$ cube viewed along $+z$ at $\alpha_0 = 0.02$ must give
+$A = 1 - 0.98^{64}$ at the centre pixel, multiplied by the face and depth terms.
+\emph{Synthetic volumes}: an all-pore cube, an all-rock cube, a 16-voxel rock slab, and a
+rock cube with one-voxel pore channels along $x$, $z$ and a diagonal, 40 isolated pore
+voxels, and pores placed on brick corners and volume edges. Each is rendered in both
+material modes from both views at $128^2$, and we compare every method with
+\method{fixed step} on the full image and on the mask of non-black pixels.
+\emph{Random views}: 24 random poses (yaw, pitch, zoom) of the Bentheimer crop in both
+modes.
+
+\begin{table}
+  \caption{Largest absolute RGB difference (colours in $[0,1]$) and number of pixels whose
+  visibility differs. Reference: \method{fixed step} on the same backend, or the closed form.}
+  \label{tab:correctness}
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    Test & Renders & CPU & GPU & Mask\\
+         & each   & error & error & diff.\\
+    \midrule
+    Closed form, solid cube & 3 & $1.7{\times}10^{-8}$ & $5.2{\times}10^{-7}$ & 0\\
+    Synthetic volumes & 48 & 0 & $4.2{\times}10^{-7}$ & 0\\
+    Random views & 144 & 0 & $3.6{\times}10^{-7}$ & --\\
+    Benchmark runs & 24/48 & 0 & $4.5{\times}10^{-7}$ & --\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+On the CPU, \method{skipping} and \method{adaptive} reproduce \method{fixed step} bit for
+bit in every test, including the one-voxel channels and the pores on brick corners. On the
+GPU the only differences are below $5\times10^{-7}$, about $10^{-4}$ of one 8-bit grey
+level, caused by single-precision rounding of the single \texttt{pow} in
+Equation~\ref{eq:opacity}. Both backends match the closed form. The CPU and GPU sample
+counts differ by at most 0.2\,\% because the brick-exit distance is computed in single
+precision on the GPU.
+
+\subsection{Visual results}
+Figure~\ref{fig:teaser} shows both modes from both views. Rock mode shows the rounded
+quartz grains of the sandstone, with pores visible as holes on the faces of the cube.
+Pore mode shows the pore network as a connected, sheet-like structure. Lowering the
+opacity reveals more of the interior (Figure~\ref{fig:opacity}).
+
+\begin{figure}
+  \centering
+  \begin{subfigure}{0.32\linewidth}\includegraphics[width=\linewidth]{render_pores_opacity_0.05.png}\caption{$\alpha_0=0.05$}\end{subfigure}\hfill
+  \begin{subfigure}{0.32\linewidth}\includegraphics[width=\linewidth]{render_pores_opacity_0.20.png}\caption{$\alpha_0=0.2$}\end{subfigure}\hfill
+  \begin{subfigure}{0.32\linewidth}\includegraphics[width=\linewidth]{render_pores_opacity_0.60.png}\caption{$\alpha_0=0.6$}\end{subfigure}
+  \caption{Pore mode at three opacities (adaptive method, GPU). Low opacity shows the pore network
+  deep inside the sample; high opacity shows only the pores close to the faces.}
+  \label{fig:opacity}
+\end{figure}
+
+\subsection{Work reduction}
+The benefit depends on how many bricks are transparent or uniform
+(Table~\ref{tab:bricks}). The crop has a porosity of 21.0\,\%, but the pores are spread
+through the whole volume, so only 5.0\,\% of the $8^3$ bricks are pure pore and 41.2\,\%
+contain both labels. In rock mode only the pure-pore bricks can be skipped, so
+\method{skipping} saves just 5\,\% of the samples. In pore mode the 53.8\,\% pure-rock
+bricks are transparent and \method{skipping} saves 54\,\%. \method{Adaptive} also collapses
+the uniform visible bricks and saves 50\,\% in rock mode and 59\,\% in pore mode, averaged
+over the 24 random views. Figure~\ref{fig:samplemaps} shows where the samples go: the
+fixed step costs the full chord length of the cube, up to 345 samples per pixel, whereas the
+accelerated methods spend their samples on the pore--grain interfaces.
+
+\begin{table}
+  \caption{Brick classes of the $256^3$ crop for each brick size $B$ (fraction of bricks).}
+  \label{tab:bricks}
+  \small
+  \begin{tabular}{@{}rrrrr@{}}
+    \toprule
+    $B$ & Bricks & All pore & All rock & Mixed\\
+    \midrule
+    4  & 262\,144 & 11.9\,\% & 68.2\,\% & 19.9\,\%\\
+    8  & 32\,768  & 5.0\,\%  & 53.8\,\% & 41.2\,\%\\
+    16 & 4\,096   & 0.7\,\%  & 27.9\,\% & 71.4\,\%\\
+    32 & 512      & 0.0\,\%  & 4.7\,\%  & 95.3\,\%\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}
+  \centering
+  \includegraphics[width=\linewidth]{sample_maps.pdf}
+  \caption{Volume samples per pixel at $512^2$ pixels for the three methods in rock mode
+  (top) and pore mode (bottom), read from the alpha channel of the GPU framebuffer. All six
+  images use the same colour scale.}
+  \label{fig:samplemaps}
+\end{figure}
+
+\subsection{Performance}
+Table~\ref{tab:timing} lists the median times for the default view, and
+Figure~\ref{fig:speedup} shows the speed-up over \method{fixed step} for all four
+view and material combinations.
+
+\begin{table*}
+  \caption{Median render time of the default view. CPU columns: $256^2$ pixels, 15 runs
+  (incl.\ bricks) or 10 runs (bricks cached). GPU columns: 30 runs, draw plus read-back.
+  Samples are for $256^2$ pixels and scale with the pixel count.}
+  \label{tab:timing}
+  \small
+  \begin{tabular}{@{}llrrrrrr@{}}
+    \toprule
+    Material & Method & Samples & CPU, incl.\ bricks & CPU, bricks cached & GPU $256^2$ & GPU $512^2$ & GPU $1024^2$\\
+    \midrule
+    Rock  & Fixed step & 5.61\,M & 717\,ms & 660\,ms & 5.4\,ms & 9.5\,ms & 21.8\,ms\\
+          & Skipping   & 5.33\,M & 1114\,ms & 791\,ms & 8.4\,ms & 16.6\,ms & 32.6\,ms\\
+          & Adaptive   & 2.90\,M & 872\,ms & \textbf{564\,ms} & 6.7\,ms & 12.0\,ms & 26.7\,ms\\
+    \midrule
+    Pores & Fixed step & 5.61\,M & 644\,ms & 631\,ms & 5.6\,ms & 10.0\,ms & 21.2\,ms\\
+          & Skipping   & 2.59\,M & 795\,ms & 548\,ms & 7.2\,ms & 15.1\,ms & 26.5\,ms\\
+          & Adaptive   & 2.37\,M & 790\,ms & \textbf{547\,ms} & 7.0\,ms & 14.6\,ms & 26.4\,ms\\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\begin{figure*}
+  \centering
+  \includegraphics[width=\textwidth]{speedup.pdf}
+  \caption{Speed-up over \method{fixed step} (median time of \method{fixed step} divided by
+  median time of the method; above the dashed line is faster). Left: CPU as shipped, which
+  recomputes the brick min/max every frame. Middle: CPU with the brick min/max computed once.
+  Right: GPU at $512^2$ pixels.}
+  \label{fig:speedup}
+\end{figure*}
+
+\paragraph{CPU} As shipped, the CPU renderer recomputes the brick min/max on every call,
+which takes 295\,ms for the $256^3$ crop, nearly half the baseline frame time. This
+cancels the savings, and \method{adaptive} is faster than the baseline in only one of the
+eight timed con\-fig\-u\-ra\-tions. With the brick table computed once, as the GPU backend already
+does, \method{adaptive} is 1.15--1.21$\times$ faster in all four combinations, and
+\method{skipping} is 1.15--1.22$\times$ faster in pore mode but 0.83$\times$ in rock mode,
+where it saves only 5\,\% of the samples and still pays for a brick lookup per sample.
+
+\paragraph{GPU} The GPU renders the default view in 5--10\,ms at $256^2$ to $512^2$, fast
+enough for interaction. However, both accelerations are slower than \method{fixed step} in
+all 16 configurations of the benchmark (0.52--0.99$\times$) and in all 32 accelerated
+configurations of the brick-size sweep, despite taking up to half as many samples. In the
+benchmark, \method{adaptive} is faster than \method{skipping} in rock mode and about equal in
+pore mode, but the brick-size sweep does not confirm this ordering, so we do not rank the
+two. We discuss the reasons for the slowdown in Section~\ref{sec:discussion}.
+
+Absolute GPU times vary between runs. For example, \method{fixed step} on the steep view at
+$512^2$ took a median of 9.8\,ms in the benchmark but 14.2--15.6\,ms in the brick-size
+sweep, which runs the methods in a fixed order rather than interleaved. \method{Fixed step}
+was nevertheless the fastest GPU method in every configuration of every run, and we compare
+methods only within a run.
+
+\subsection{Brick size}
+Figure~\ref{fig:bricksweep} repeats the GPU measurement for $B \in \{4, 8, 16, 32\}$. Smaller
+bricks resolve more empty and uniform space: at $B=4$, \method{adaptive} needs only
+45\,\% of the baseline samples in rock mode and 24\,\% in pore mode. At $B=32$ almost every
+brick is mixed (Table~\ref{tab:bricks}) and both methods take about as many samples as the
+baseline. The GPU time, however, hardly changes with $B$ and, in the default view, stays
+25--80\,\% above the baseline. The cost is therefore not in the number of volume samples.
+
+\begin{figure*}
+  \centering
+  \includegraphics[width=\textwidth]{brick_sweep.pdf}
+  \caption{Brick-size sweep on the GPU, default view, $512^2$ pixels, 30 runs. Left and
+  middle: median frame time. Right: number of volume samples.}
+  \label{fig:bricksweep}
+\end{figure*}
+
+\subsection{Volume size}
+Figure~\ref{fig:scaling} renders nested centre crops of $128^3$, $256^3$ and $512^3$
+voxels (porosity 23.8, 21.0 and 21.3\,\%) in rock mode at $256^2$ pixels. On the GPU all
+methods scale smoothly, with \method{fixed step} at 2.5, 4.3 and 12.9\,ms and
+\method{adaptive} at 4.8, 7.0 and 18.6\,ms; the $512^3$ volume (128\,MB) still renders in
+under 20\,ms. On the CPU with cached bricks, \method{adaptive} is 1.21, 1.17 and
+1.13$\times$ faster than \method{fixed step}. Recomputing the brick table every frame grows
+from 23\,ms to 295\,ms to 7.4\,s, faster than the voxel count, because
+\texttt{reduceat} along the first axis of a large array has poor memory locality. At
+$512^3$ this makes the as-shipped CPU \method{skipping} and \method{adaptive} 6--7$\times$
+slower than the baseline.
+
+\begin{figure*}
+  \centering
+  \includegraphics[width=\textwidth]{scaling.pdf}
+  \caption{Median render time for nested crops (rock mode, default view, $256^2$ pixels,
+  log scales). CPU: 5 runs; dotted lines include the per-frame brick min/max, solid lines use
+  a cached brick table (10 runs). GPU: 30 runs.}
+  \label{fig:scaling}
+\end{figure*}
+
+%% ---------------------------------------------------------------------------
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{Lossless acceleration} For segmented volumes sampled with nearest neighbours,
+both brick-based accelerations are exact: they keep the fixed-step sample positions and
+replace only samples that are provably transparent or identical. This removes the usual
+trade-off between speed and missed thin features, which was the main risk named in our
+project plan, and our tests found no lost pore in any synthetic or real configuration.
+
+\paragraph{Why fewer samples do not make the GPU faster} Each iteration of the shader
+fetches the brick bounds before it fetches the voxel, even in mixed bricks. The number of
+texture reads is therefore at least twice the number of samples. For rock mode at $512^2$,
+\method{adaptive} reads at least $2 \times 11.6\,\mathrm{M} = 23.2\,\mathrm{M}$ texels,
+slightly more than the 22.4\,M of \method{fixed step}, and it adds the brick-exit
+computation and more branches. On the GPU, the 32 threads of a SIMD group run in lockstep:
+the group finishes when its slowest ray finishes, and rays that take different branches
+(skip, collapse, or fine step) are serialised. Neighbouring rays in a porous rock cross
+different brick types almost everywhere (Figure~\ref{fig:samplemaps}), so divergence is
+high. The CPU wavefront avoids both problems: each iteration processes only the rays that
+are still active, so a ray that finishes early costs nothing more, and NumPy pays its
+overhead per iteration, not per branch. This explains why the same algorithm gains up to
+1.21$\times$ on the CPU and loses on the GPU. The fixed-step frame time is also nearly
+independent of the view at $256^2$ and $512^2$ (5.4 versus 5.5\,ms), which suggests that a
+large part of the GPU time is fixed overhead (synchronisation and read-back) rather than
+sampling. That overhead dilutes any saving.
+
+\paragraph{Limitations} Our GPU times are wall-clock times that include read-back, not GPU
+timer queries, and vary by up to 1.5$\times$ between runs. All measurements come from one
+machine (Apple~M1, whose OpenGL is implemented on top of Metal), one dataset and two views
+per experiment. The renderer uses an orthographic camera, nearest-neighbour sampling, and
+face and depth cues instead of gradient-based lighting, so surfaces look blocky up close.
+Our adaptive policy only collapses perfectly uniform bricks; this is what makes it exact,
+but it cannot help inside mixed bricks, which are 41\,\% of all bricks at $B=8$. Early ray
+termination is not implemented. The CPU renderer recomputes the brick table every frame,
+which we only bypassed in the evaluation.
+
+\paragraph{Future work} The clearest next step is to traverse bricks instead of samples:
+read the brick bounds once per brick with a 3D-DDA~\cite{amanatides1987fast} and run a tight
+fine-step loop inside mixed bricks, so the extra texture read is paid per brick, not per
+sample. A min/max hierarchy (octree or mipmap) would allow larger jumps, and early ray
+termination would help the opaque rock mode. GPU timer queries and tests on discrete GPUs
+are needed for reliable GPU conclusions. For visual quality, trilinear interpolation with a
+one-voxel halo in the brick bounds and gradient shading would give smoother surfaces, a
+perspective camera would make navigation more natural, and the full $1000^3$ volume could
+be rendered with bricked streaming~\cite{beyer2015star}.
+
+\section{Conclusion}
+Digital Rock Explorer renders a pore-scale sandstone scan interactively on the GPU and
+offers three ray-marching methods that produce the same image. Brick-based skipping and
+adaptive stepping remove half or more of the volume samples without losing a single thin
+pore. Whether that turns into speed depends on the execution model: the CPU wavefront
+renderer becomes up to 1.21$\times$ faster once the brick table is cached, while our
+per-sample GPU implementation becomes slower. Counting samples is therefore not enough to
+evaluate a volume-rendering acceleration; the cost of each step matters as well.
+
+%% ---------------------------------------------------------------------------
+\section{Contribution of Each Member}
+\todo{Fill in what each member did. The proposed split in the project dossier was: core
+renderer and baseline; skipping and adaptive methods; dataset and interactive viewer;
+evaluation and benchmarks.}
+
+\begin{description}
+  \item[Adam Caldipawell Sembiring] \todo{contribution}
+  \item[Ahmad Anggara Bayuadji P.] \todo{contribution}
+  \item[William Alexander] \todo{contribution}
+  \item[Fairuz Akhtar Randrasyah] \todo{contribution}
+\end{description}
+All members contributed to the report and the video.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+
+\end{document}

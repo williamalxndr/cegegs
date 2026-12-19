@@ -1,0 +1,107 @@
+
+Backend: cpu
+ size material view    method       n    median      mean      std      p05      p95      min      max     samples      err vs fixed
+  128 rock    default fixed_step  15  183.129ms  185.594ms   8.356ms 172.853ms 195.545ms 172.293ms 199.334ms   1,402,372        0    1.00x
+  128 rock    default skipping    15  474.034ms  478.232ms  42.778ms 428.460ms 539.621ms 426.844ms 596.445ms   1,331,854        0    0.39x
+  128 rock    default adaptive    15  408.459ms  422.837ms  51.398ms 383.897ms 492.753ms 383.572ms 593.434ms     726,088        0    0.45x
+  128 rock    steep   fixed_step  15  406.162ms  521.096ms 382.412ms 360.986ms 1037.051ms 358.873ms 1860.314ms   3,294,662        0    1.00x
+  128 rock    steep   skipping    15  741.665ms  861.639ms 314.342ms 663.565ms 1509.304ms 630.301ms 1739.823ms   3,123,090        0    0.55x
+  128 rock    steep   adaptive    15  570.532ms  619.869ms 102.479ms 534.839ms 769.892ms 532.563ms 914.601ms   1,692,467        0    0.71x
+  128 pores   default fixed_step  15  163.001ms  163.421ms   2.130ms 161.031ms 166.930ms 158.996ms 168.438ms   1,402,372        0    1.00x
+  128 pores   default skipping    15  403.399ms  400.803ms  23.505ms 362.341ms 428.703ms 358.098ms 440.394ms     648,602        0    0.40x
+  128 pores   default adaptive    15  401.175ms  402.656ms  30.525ms 362.125ms 448.819ms 354.113ms 461.166ms     591,898        0    0.41x
+  128 pores   steep   fixed_step  15  353.259ms  363.599ms  20.838ms 345.382ms 398.207ms 345.165ms 409.577ms   3,294,662        0    1.00x
+  128 pores   steep   skipping    15  546.630ms  565.163ms  81.753ms 497.341ms 721.508ms 496.658ms 780.868ms   1,542,029        0    0.65x
+  128 pores   steep   adaptive    15  541.328ms  556.898ms  72.148ms 499.194ms 673.453ms 493.914ms 761.186ms   1,402,204        0    0.65x
+  256 rock    default fixed_step  15  717.411ms  716.665ms  46.001ms 639.707ms 794.031ms 624.599ms 802.247ms   5,610,096        0    1.00x
+  256 rock    default skipping    15 1114.347ms 1120.161ms  61.460ms 1056.880ms 1243.269ms 1024.871ms 1264.332ms   5,328,068        0    0.64x
+  256 rock    default adaptive    15  871.750ms  873.191ms  46.842ms 804.236ms 938.258ms 783.373ms 940.416ms   2,902,839        0    0.82x
+  256 rock    steep   fixed_step  15 1638.895ms 1682.095ms 116.779ms 1567.330ms 1893.742ms 1547.228ms 1984.557ms  13,178,316        0    1.00x
+  256 rock    steep   skipping    15 2208.860ms 2233.347ms 125.028ms 2120.985ms 2491.176ms 2116.705ms 2536.761ms  12,491,045        0    0.74x
+  256 rock    steep   adaptive    15 1594.664ms 1608.286ms  88.456ms 1528.049ms 1786.599ms 1521.282ms 1792.974ms   6,766,251        0    1.03x
+  256 pores   default fixed_step  15  643.943ms  660.693ms  97.471ms 594.156ms 801.529ms 589.769ms 989.270ms   5,610,096        0    1.00x
+  256 pores   default skipping    15  794.941ms  897.181ms 323.719ms 762.598ms 1358.045ms 754.204ms 2033.724ms   2,592,927        0    0.81x
+  256 pores   default adaptive    15  790.283ms  783.638ms  34.877ms 726.326ms 830.963ms 716.878ms 837.289ms   2,366,352        0    0.81x
+  256 pores   steep   fixed_step  15 1460.171ms 1493.367ms  84.689ms 1428.740ms 1663.600ms 1427.568ms 1729.453ms  13,178,316        0    1.00x
+  256 pores   steep   skipping    15 1467.776ms 1471.091ms  65.285ms 1401.906ms 1568.484ms 1360.553ms 1654.809ms   6,168,956        0    0.99x
+  256 pores   steep   adaptive    15 1504.888ms 1550.780ms 183.253ms 1423.809ms 1776.306ms 1416.287ms 2184.965ms   5,608,850        0    0.97x
+
+Wrote 24 rows to results/benchmark_cpu.csv
+OpenGL device: Apple M1
+
+Backend: opengl
+ size material view    method       n    median      mean      std      p05      p95      min      max     samples      err vs fixed
+  128 rock    default fixed_step  30    1.264ms    1.404ms   0.406ms   1.127ms   2.234ms   1.111ms   2.958ms   1,402,372        0    1.00x
+  128 rock    default skipping    30    1.788ms    1.905ms   0.349ms   1.448ms   2.549ms   1.362ms   2.808ms   1,331,857        0    0.71x
+  128 rock    default adaptive    30    1.511ms    1.589ms   0.334ms   1.275ms   2.233ms   1.165ms   2.676ms     725,998  3.6e-07    0.84x
+  128 rock    steep   fixed_step  30    1.363ms    1.404ms   0.322ms   1.166ms   1.717ms   1.153ms   2.910ms   3,294,662        0    1.00x
+  128 rock    steep   skipping    30    1.606ms    1.658ms   0.253ms   1.415ms   1.977ms   1.366ms   2.587ms   3,123,023        0    0.85x
+  128 rock    steep   adaptive    30    1.381ms    1.420ms   0.203ms   1.199ms   1.684ms   1.175ms   2.228ms   1,687,675  3.6e-07    0.99x
+  128 pores   default fixed_step  30    2.032ms    2.047ms   0.283ms   1.550ms   2.434ms   1.514ms   2.475ms   1,402,372        0    1.00x
+  128 pores   default skipping    30    2.245ms    2.342ms   0.690ms   1.623ms   2.740ms   1.554ms   5.551ms     648,588        0    0.91x
+  128 pores   default adaptive    30    2.184ms    2.218ms   0.376ms   1.724ms   2.834ms   1.522ms   2.943ms     591,881    3e-07    0.93x
+  128 pores   steep   fixed_step  30    2.859ms    2.674ms   0.592ms   1.691ms   3.274ms   1.568ms   3.422ms   3,294,662        0    1.00x
+  128 pores   steep   skipping    30    3.068ms    2.845ms   0.641ms   1.792ms   3.546ms   1.580ms   4.134ms   1,542,104        0    0.93x
+  128 pores   steep   adaptive    30    3.078ms    2.929ms   0.575ms   1.861ms   3.521ms   1.527ms   3.976ms   1,401,670  3.6e-07    0.93x
+  256 rock    default fixed_step  30    5.402ms    5.193ms   0.773ms   3.655ms   6.122ms   3.516ms   6.372ms   5,610,096        0    1.00x
+  256 rock    default skipping    30    8.400ms    8.192ms   1.227ms   6.219ms   9.832ms   5.233ms  10.529ms   5,328,082        0    0.64x
+  256 rock    default adaptive    30    6.729ms    6.599ms   0.900ms   4.976ms   7.678ms   4.407ms   8.228ms   2,902,537  3.9e-07    0.80x
+  256 rock    steep   fixed_step  30    5.493ms    5.457ms   0.636ms   4.516ms   6.308ms   4.368ms   7.408ms  13,178,316        0    1.00x
+  256 rock    steep   skipping    30   10.609ms   10.114ms   1.616ms   7.152ms  12.388ms   6.440ms  12.746ms  12,490,888        0    0.52x
+  256 rock    steep   adaptive    30    7.811ms    7.441ms   1.090ms   5.597ms   8.680ms   4.245ms   9.422ms   6,754,710  3.6e-07    0.70x
+  256 pores   default fixed_step  30    5.590ms    5.660ms   0.354ms   5.133ms   6.169ms   4.955ms   6.379ms   5,610,096        0    1.00x
+  256 pores   default skipping    30    7.173ms    7.269ms   0.519ms   6.561ms   8.264ms   6.503ms   8.584ms   2,592,877        0    0.78x
+  256 pores   default adaptive    30    6.976ms    7.214ms   0.721ms   6.551ms   8.408ms   6.444ms   9.722ms   2,366,287    3e-07    0.80x
+  256 pores   steep   fixed_step  30    5.523ms    5.548ms   0.435ms   4.743ms   6.169ms   4.398ms   6.459ms  13,178,316        0    1.00x
+  256 pores   steep   skipping    30    8.374ms    8.170ms   1.094ms   6.356ms   9.212ms   4.494ms  10.408ms   6,169,037        0    0.66x
+  256 pores   steep   adaptive    30    8.094ms    8.051ms   0.892ms   6.598ms   9.399ms   5.831ms   9.727ms   5,606,763    3e-07    0.68x
+  512 rock    default fixed_step  30    9.492ms    9.373ms   0.850ms   8.131ms  10.730ms   7.446ms  10.793ms  22,440,694        0    1.00x
+  512 rock    default skipping    30   16.626ms   16.677ms   1.766ms  14.457ms  19.778ms  11.764ms  20.160ms  21,312,334        0    0.57x
+  512 rock    default adaptive    30   11.981ms   12.421ms   1.422ms  10.792ms  14.594ms  10.464ms  16.756ms  11,608,895  4.2e-07    0.79x
+  512 rock    steep   fixed_step  30    9.808ms   10.038ms   1.178ms   8.472ms  11.864ms   8.239ms  12.741ms  52,712,932        0    1.00x
+  512 rock    steep   skipping    30   16.477ms   17.544ms   2.757ms  14.542ms  22.808ms  14.179ms  24.986ms  49,963,859        0    0.60x
+  512 rock    steep   adaptive    30   13.198ms   13.369ms   1.669ms  11.198ms  16.010ms  10.554ms  16.960ms  27,012,622  4.2e-07    0.74x
+  512 pores   default fixed_step  30    9.985ms   10.181ms   0.894ms   9.215ms  11.559ms   7.963ms  11.955ms  22,440,694        0    1.00x
+  512 pores   default skipping    30   15.090ms   14.718ms   1.542ms  11.982ms  16.519ms  10.979ms  17.391ms  10,372,759        0    0.66x
+  512 pores   default adaptive    30   14.553ms   14.410ms   1.803ms  11.220ms  16.956ms  10.735ms  17.186ms   9,465,577  3.3e-07    0.69x
+  512 pores   steep   fixed_step  30   11.199ms   11.337ms   1.526ms   9.513ms  14.441ms   9.321ms  15.688ms  52,712,932        0    1.00x
+  512 pores   steep   skipping    30   15.807ms   16.135ms   2.257ms  13.136ms  19.723ms  12.142ms  22.052ms  24,675,829        0    0.71x
+  512 pores   steep   adaptive    30   16.496ms   16.110ms   2.635ms  11.749ms  19.841ms  11.686ms  21.087ms  22,426,426  4.2e-07    0.68x
+ 1024 rock    default fixed_step  30   21.784ms   21.795ms   0.397ms  21.213ms  22.465ms  21.028ms  22.684ms  89,761,958        0    1.00x
+ 1024 rock    default skipping    30   32.602ms   32.818ms   1.020ms  31.559ms  34.422ms  31.012ms  35.814ms  85,249,100        0    0.67x
+ 1024 rock    default adaptive    30   26.646ms   26.744ms   0.625ms  26.055ms  27.912ms  26.027ms  28.549ms  46,420,542  4.2e-07    0.82x
+ 1024 rock    steep   fixed_step  30   31.259ms   31.514ms   0.982ms  30.400ms  32.988ms  30.160ms  34.281ms 210,851,357        0    1.00x
+ 1024 rock    steep   skipping    30   59.724ms   59.659ms   1.590ms  57.424ms  61.768ms  56.941ms  64.249ms 199,854,696        0    0.52x
+ 1024 rock    steep   adaptive    30   43.895ms   43.671ms   1.185ms  41.885ms  45.187ms  40.378ms  45.546ms 108,040,398  4.2e-07    0.71x
+ 1024 pores   default fixed_step  30   21.188ms   21.276ms   0.800ms  20.357ms  22.634ms  20.129ms  23.827ms  89,761,958        0    1.00x
+ 1024 pores   default skipping    30   26.467ms   26.728ms   1.146ms  25.210ms  28.962ms  25.123ms  30.049ms  41,468,700        0    0.80x
+ 1024 pores   default adaptive    30   26.362ms   26.624ms   1.643ms  25.032ms  30.307ms  24.378ms  31.598ms  37,840,839  3.6e-07    0.80x
+ 1024 pores   steep   fixed_step  30   30.282ms   30.637ms   1.130ms  29.659ms  33.340ms  29.626ms  33.983ms 210,851,357        0    1.00x
+ 1024 pores   steep   skipping    30   43.326ms   43.662ms   1.242ms  42.379ms  45.786ms  42.066ms  47.318ms  98,704,948        0    0.70x
+ 1024 pores   steep   adaptive    30   41.802ms   42.193ms   1.308ms  40.836ms  44.408ms  40.760ms  46.865ms  89,708,458  4.5e-07    0.72x
+
+Wrote 48 rows to results/benchmark_opengl.csv
+== bricks
+Wrote 48 rows to results/brick_sweep.csv
+== scaling
+crop 128 opengl fixed_step 2.5 ms
+crop 128 opengl skipping 4.8 ms
+crop 128 opengl adaptive 4.8 ms
+crop 128 cpu fixed_step 313.0 ms
+crop 128 cpu skipping 390.2 ms
+crop 128 cpu adaptive 278.3 ms
+crop 256 opengl fixed_step 4.3 ms
+crop 256 opengl skipping 9.3 ms
+crop 256 opengl adaptive 7.0 ms
+crop 256 cpu fixed_step 628.2 ms
+crop 256 cpu skipping 1027.7 ms
+crop 256 cpu adaptive 799.8 ms
+crop 512 opengl fixed_step 12.9 ms
+crop 512 opengl skipping 18.8 ms
+crop 512 opengl adaptive 18.6 ms
+crop 512 cpu fixed_step 1270.0 ms
+crop 512 cpu skipping 8838.8 ms
+crop 512 cpu adaptive 8137.1 ms
+Wrote 18 rows to results/scaling.csv
+== plots
+Saved plots to results/figures

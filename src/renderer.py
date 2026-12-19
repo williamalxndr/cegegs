@@ -29,6 +29,8 @@ class Camera:
 class RenderResult:
     image: NDArray[np.float32]
     samples: int
+    # Per-pixel volume sample counts. The OpenGL backend fills this in.
+    sample_map: NDArray[np.float32] | None = None
 
 
 def render_view(
