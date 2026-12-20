@@ -1,0 +1,225 @@
+\documentclass[acmtog,nonacm]{acmart}
+\usepackage{booktabs}
+\graphicspath{{../results/figures/}}
+\citestyle{acmauthoryear}
+\begin{document}
+\title{Digital Rock Explorer: When Do Fewer Voxel Reads Make Ray Marching Faster?}
+\author{Adam Caldipawell Sembiring}\affiliation{\institution{NPM 2306227160, Fakultas Ilmu Komputer, Universitas Indonesia}\country{Indonesia}}
+\author{Ahmad Anggara Bayuadji P.}\affiliation{\institution{NPM 2406495514, Fakultas Ilmu Komputer, Universitas Indonesia}\country{Indonesia}}
+\author{William Alexander}\affiliation{\institution{NPM 2306226914, Fakultas Ilmu Komputer, Universitas Indonesia}\country{Indonesia}}
+\author{Fairuz Akhtar Randrasyah}\affiliation{\institution{NPM 2406403955, Fakultas Ilmu Komputer, Universitas Indonesia}\country{Indonesia}}
+\renewcommand{\shortauthors}{Sembiring et al.}
+\begin{abstract}Digital Rock Explorer renders the solid matrix and pore space of segmented sandstone with an interactive orthographic camera. We study whether a two-level hierarchy can reduce ray-marching work while preserving the image of a fixed-step renderer. A mixed brick of 8\textsuperscript{3} voxels triggers a second classification at 4\textsuperscript{3}. Transparent blocks contribute nothing, uniform visible runs use length-corrected opacity, and mixed subbricks retain fine samples. We evaluate NumPy and OpenGL implementations on Bentheimer sandstone and synthetic volumes. On the central 256\textsuperscript{3} crop, hierarchical traversal saves 31--47\% of voxel reads against single-level 8\textsuperscript{3} adaptive stepping. Relative to a flat 4\textsuperscript{3} grid, it saves 18--20\% in rock mode and 3--4\% in pore mode at 512\textsuperscript{2} pixels. The hierarchy also issues 9--27\% more logical texture fetches than the flat 4\textsuperscript{3} grid in these views, and its median GPU draw time rises by 15--21\%. Across the GPU correctness suite, maximum RGB error stays below one millionth and all visibility masks agree with fixed step. Controlled volumes show how spatial arrangement governs the savings at constant porosity. These results explain why the choice of baseline and the distinction between sample count and rendering cost matter for interactive volume visualisation.\end{abstract}\keywords{volume rendering, ray marching, digital rock, hierarchical sampling}
+\begin{teaserfigure}\centering\includegraphics[width=.80\textwidth]{study_render.png}\caption{Hierarchical rendering of the same 256\textsuperscript{3} Bentheimer crop in both material modes. At 512\textsuperscript{2} pixels the camera looks along yaw 35$^\circ$ and pitch 25$^\circ$. Only the transfer function changes.}\end{teaserfigure}
+\maketitle
+\section{Introduction}
+Thin pore throats are easy to miss in a single micro-CT slice. An interactive renderer lets a viewer rotate the sample and inspect either material. The cost comes from repeatedly sampling the same three-dimensional volume as the camera moves.
+
+A single-level renderer can cross a homogeneous block in one step. A single pore anywhere in that block makes the entire block mixed. How much work can a second, finer grid recover? Would a flat fine grid do just as well?
+
+We compare those alternatives under a common camera and transfer function. The comparison has three outcomes of interest. We test image agreement, count both voxel and metadata accesses, and time the draw separately from the path that returns an image to Python.
+
+The central result is a trade-off. Coarse jumps reduce volume sampling, but looking up a parent and a child can require additional texture accesses. The effect differs between viewing the solid grains and viewing the pore network.
+
+\section{Related work}
+Direct volume rendering maps discrete samples to colour and opacity \cite{levoy1988display,drebin1988volume}. Front-to-back compositing follows \citet{porter1984compositing}. Our length correction uses the transmittance model described by \citet{max1995optical} and \citet{engel2006realtime}.
+
+\citet{levoy1990efficient} used a hierarchy to identify transparent regions. \citet{danskin1992fast} exploited regional homogeneity. \citet{kruger2003acceleration} studied GPU skipping and early termination.
+
+Digital rock studies use three-dimensional images to examine pore geometry \cite{blunt2013porescale}. We use a segmented scan from \citet{muljadi2015dataset} to study image formation. The renderer displays the two phases of that scan.
+
+Our contribution is an implementation and controlled evaluation. A flat fine-grid control distinguishes the effect of smaller bricks from the value of keeping a coarse level. We count metadata accesses so that the cost of that distinction is observable.
+
+\section{Ray marching and hierarchical traversal}
+\subsection{Camera and sample positions}
+The input is a binary array V in (z, y, x) order, with 0 for pores and 255 for grains. An orthographic camera casts one ray per pixel. Its view spans the volume diagonal divided by zoom. A slab intersection gives the entry and exit distances. Parallel rays outside a slab miss the volume.
+
+For a chord of length L, divide the ray into N equal segments of length h. Index each segment by k starting at zero and sample at its midpoint.
+
+\begin{equation}N=\lceil L\rceil,\quad h=L/N,\quad t_k=t_{\rm in}+(k+\tfrac12)h.\end{equation}
+Nearest-neighbour lookup preserves the binary labels. Rock mode sets the pore label transparent and pore mode reverses that choice. For a visible step of length h and unit opacity $\alpha$, the remaining light fraction is (1 $-$ $\alpha$) raised to h.
+
+\subsection{Why a jump preserves opacity}
+With accumulated opacity A, a run of m identical visible samples yields the following update.
+
+\begin{equation}(1-A^\prime)=(1-A)(1-\alpha)^{hm}.\end{equation}
+One corrected contribution therefore replaces m repeated ones. Transparent runs add zero. The first visible midpoint is retained for the depth cue.
+
+\subsection{Classifying a brick}
+Minimum and maximum labels classify every brick. Equal bounds indicate one material. A minimum of 0 and maximum of 255 indicate a mixed region. Each 8\textsuperscript{3} parent has eight aligned 4\textsuperscript{3} children.
+
+The hierarchy first checks the parent. Only a mixed parent triggers a child lookup. An entirely transparent region requires no voxel fetch. A visible uniform region requires one. Inside a mixed child we take the ordinary fine step.
+
+\subsection{Returning to the sample grid}
+Let $\delta$ be the distance along the ray from the current midpoint to the nearest forward face of the selected block. The step count is bounded by the number of remaining samples.
+
+\begin{equation}m=\mathrm{clamp}(\lceil\delta/h-\epsilon\rceil,1,N-k).\end{equation}
+The next index is k + m. The tolerance is 0.0001 on GPU and one billionth on CPU. Rounding near a face motivates explicit tests of thin features and boundaries.
+
+\subsection{What the reference guarantees}
+The comparison tests agreement with the fixed midpoint grid. A feature between reference samples can be missed by every method. Early ray termination is disabled throughout.
+
+\begin{table*}[tbp]\caption{The four policies at the current sample. Flat Adaptive uses a single grid at a chosen width.}\centering\small\setlength{\tabcolsep}{3pt}\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrr@{}}\toprule
+Policy & Transparent block & Uniform visible block & Mixed block\\
+\midrule
+Fixed step & Fine step & Fine step & Fine step\\
+Skipping & Jump & Fine step & Fine step\\
+Adaptive & Jump & Combine run & Fine step\\
+Hierarchical & Jump & Combine run & Check child, then fine if mixed\\
+\bottomrule\end{tabular*}\end{table*}
+
+\section{Implementation and evaluation protocol}
+\subsection{Data and renderer}
+DRP-11 contains 1000\textsuperscript{3} labels at 3.0035 $\mu$m spacing. We memory-map the 1 GB file and extract a 256\textsuperscript{3} cube from (372, 372, 372). Its width is about 0.77 mm. The implementation validates the labels, caches the crop and builds min/max tables by reductions across the three axes.
+
+NumPy processes active rays in batches and removes completed rays. OpenGL draws a full-screen triangle and marches one ray per fragment. Integer textures store the labels and bounds. A depth cue and entry-face lighting modulate a constant material colour.
+
+Matplotlib provides the orbit, zoom, opacity, mode and method controls. We time the renderer outside the interface. The study uses a Ryzen 7 6800H, RTX 3060 Laptop GPU, Windows, Python 3.11.2, NumPy 2.0.2, ModernGL 5.13.0 and OpenGL 3.3.
+
+\subsection{Matched measurements}
+Three yaw and pitch pairs cover an axial and two oblique views, (0$^\circ$, 0$^\circ$), (35$^\circ$, 25$^\circ$) and (70$^\circ$, $-$20$^\circ$). We use both materials, zoom 1 and opacity 0.10 unless stated. Each comparison pairs runs of the same camera, material, image size and volume.
+
+For each method the central GPU sweep uses eight warm-up draws and 40 timed rounds. Other timed volumes use eight warm-ups and 16 rounds. Method order is shuffled per round with seed 20261220. We take the median within each configuration.
+
+GPU wall time includes method binding, drawing, reading the framebuffer and copying RGB to the host. A separate draw uses an elapsed-time query. Texture upload, camera setup and diagnostic passes are outside these measurements. Repeated renders measure timing variability on this device.
+
+\section{Results and evaluation}
+\begin{figure*}[tbp]\centering\includegraphics[width=.90\textwidth]{study_thin.png}\caption{A 64\textsuperscript{3} solid cube with one-voxel axial and diagonal channels, viewed in pore mode. Both RGB crops use the same fourfold brightness gain for visibility. The white mask marks reference pixels with a nonzero channel.}\end{figure*}
+\subsection{Paired image tests}
+We checked 584 GPU outputs against 137 same-backend reference images. Tests include 24 additional seeded poses of the central crop in both modes, three additional pore opacities, homogeneous cubes, controlled patterns and a thin-channel volume at seven angles.
+
+For each image we measured the largest absolute channel difference over all pixels in [0, 1]. A visibility change is a pixel whose nonzero RGB classification differs from Fixed step.
+
+\subsection{Agreement at thin features}
+All GPU masks agreed with Fixed step. Peak error was 6.56 $\times$ 10$^{-7}$, in the lower-opacity central pore view (opacity 0.05). The thin-feature suite peaked at 4.17 $\times$ 10$^{-7}$. Between 572 and 848 pixels were visible in its seven pore views.
+
+The CPU checks also cover a single-voxel pore and partial edge bricks in a 17 $\times$ 13 $\times$ 21 volume. These cases test the grid convention independently of the real scan.
+
+\subsection{What the hierarchy saves and what it costs}
+\begin{figure*}[tbp]\centering\includegraphics[width=.90\textwidth]{study_maps.png}\caption{Volume samples per pixel in the 512\textsuperscript{2} rock view at (35$^\circ$, 25$^\circ$). All panels share the colour scale. The hierarchy spends fewer samples on uniform grains while preserving fine sampling at mixed interfaces.}\end{figure*}
+\paragraph{Counting the shader operations}
+A voxel sample reads the scan texture. Each accelerated iteration also fetches the min/max of the current brick. Hierarchical traversal adds a child fetch at mixed parents. We count these operations in a separate shader build, using the same ray loop and sample positions.
+
+The normal shader writes samples per pixel to alpha. We verify that the instrumented pass reproduces this channel exactly before accumulating its parent and child counters.
+
+\paragraph{A worked example}
+For the rock view above, Flat 4 uses 10.06 million volume fetches and 11.04 million bounds fetches. Hierarchical uses 8.02 million volume, 8.80 million parent and 6.22 million child fetches.
+
+The hierarchy removes 2.04 million voxel reads and adds 3.98 million metadata lookups. Total logical fetches rise from 21.10 to 23.04 million. Actual off-chip traffic depends on caching and texture layout.
+
+\begin{figure*}[tbp]\centering\includegraphics[width=.90\textwidth]{study_fetches.png}\caption{The same rock view on the RTX 3060. The left panel counts logical texture operations. The right panel shows median time and the interquartile range across 40 rounds. The GPU query and wall timer measure separate draws.}\end{figure*}
+\begin{table*}[tbp]\caption{Central crop at 512\textsuperscript{2} pixels, yaw 35$^\circ$, pitch 25$^\circ$. Time in milliseconds, counts in millions. Each pair of columns shows the same camera with a different material visible.}\centering\small\setlength{\tabcolsep}{3pt}\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrr@{}}\toprule
+Method & Rock reads & Rock draw & Rock wall & Pore reads & Pore draw & Pore wall\\
+\midrule
+Fixed step & 22.44 & 0.438 & 4.786 & 22.44 & 0.412 & 4.857\\
+Skipping 8 & 21.31 & 0.903 & 5.518 & 10.37 & 0.646 & 4.920\\
+Adaptive 8 & 11.61 & 0.708 & 5.035 & 9.47 & 0.640 & 4.926\\
+Adaptive 4 & 10.06 & 0.698 & 4.945 & 5.45 & 0.600 & 4.914\\
+Hierarchy 8 $\to$ 4 & 8.02 & 0.805 & 5.150 & 5.26 & 0.715 & 4.944\\
+\bottomrule\end{tabular*}\end{table*}
+
+\subsection{Does the coarse level add value?}
+Two comparisons answer different questions. Flat 8 tests what we gain by refining mixed bricks. Flat 4 tests whether keeping the coarse level helps once fine classifications are already available. Each bar below compares the same query on the same image grid.
+
+\begin{figure*}[tbp]\centering\includegraphics[width=.90\textwidth]{study_paired.png}\caption{Hierarchical relative to each single-level Adaptive baseline at 512\textsuperscript{2} pixels. The three yaws correspond to pitches 0$^\circ$, 25$^\circ$ and $-$20$^\circ$. Negative values indicate fewer reads or shorter wall times. Each timing bar uses the ratio of the two within-case medians.}\end{figure*}
+\paragraph{Against Flat 8}
+Across the six camera and material pairs, the hierarchy reduces voxel reads by 30.9--46.7\%. More than half of the 107,960 children inside mixed parents are uniform. Classifying those children recovers runs that Flat 8 samples one step at a time.
+
+The combined count of main-volume and bounds lookups drops by only 1.7--11.3\%. GPU draws take 5.5--15.4\% longer. Even the combined lookup count explains only part of the timing difference.
+
+\paragraph{Against Flat 4}
+In rock mode the hierarchy saves 18.2--20.3\% of the voxel reads. The corresponding savings in pore mode are 2.7--3.5\%. Large visible grains support a longer corrected step. In pore mode those same grains can already be skipped by both grids.
+
+\paragraph{Metadata and latency}
+The hierarchy performs 9.2--27.5\% more logical texture fetches than Flat 4. The median draw is 15.4--21.3\% longer in all six pairs. The host-visible time changes by $-$2.7\% to +4.1\%. Five pairs take longer and one takes less time.
+
+For the 35$^\circ$ rock case, the middle half of wall measurements spans 4.77--5.60 ms for Flat 4 and 4.93--5.89 ms for Hierarchical. The corresponding draw intervals are 0.685--0.714 and 0.790--0.825 ms. This is why we present both clocks.
+
+\paragraph{Changing the output resolution}
+The draw-time ordering against Flat 4 also holds for all twelve pairs at 128\textsuperscript{2} and 256\textsuperscript{2}. The read reduction is similar across resolutions because each output samples the same volume and field of view.
+
+\begin{table*}[tbp]\caption{Hierarchy versus Flat 4 on the central crop. Ranges are extrema over six matched pairs at each resolution. Faster counts use wall time. Draw and wall times come from separate passes.}\centering\small\setlength{\tabcolsep}{3pt}\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrr@{}}\toprule
+Image & Extra total fetches & Draw change & Wall change & Faster pairs\\
+\midrule
+128\textsuperscript{2} & 9.2 to 27.5\% & +9.8 to +21.1\% & $-$2.3 to +10.7\% & 1 / 6\\
+256\textsuperscript{2} & 9.2 to 27.5\% & +12.2 to +25.5\% & $-$1.5 to +5.4\% & 2 / 6\\
+512\textsuperscript{2} & 9.2 to 27.5\% & +15.4 to +21.3\% & $-$2.7 to +4.1\% & 1 / 6\\
+\bottomrule\end{tabular*}\end{table*}
+
+\subsection{Holding porosity constant}
+We alternate cubic regions of rock and pore space on a regular grid in three 128\textsuperscript{3} volumes. All contain exactly 50\% pore voxels. Changing the tile width changes what each level can classify as uniform. We render all three at 256\textsuperscript{2} pixels and average each method's ratio to Fixed step across the six matched cases.
+
+\begin{figure*}[tbp]\centering\includegraphics[width=.90\textwidth]{study_structure.png}\caption{Matched rock views and the mean fraction of reference voxel reads. Each synthetic volume has equal amounts of both materials. The bar heights measure a property of the traversal, while the upper panels show the structures being traversed.}\end{figure*}
+\paragraph{Uniform parents}
+At width 16 every 8\textsuperscript{3} parent is uniform. Flat 8 and the hierarchy each use 8.4\% of reference samples. Flat 4 uses 16.0\%. In these aligned tiles, the parent can span several child crossings.
+
+\paragraph{Uniform children only}
+At width 4 every parent is mixed and every child is uniform. Flat 8 takes the full reference count. Both fine methods use 16.0\%, so refinement supplies all the observed savings.
+
+\paragraph{Fully mixed children}
+At width 1 all methods read every reference sample. The hierarchy still pays to classify both levels. The oblique 35$^\circ$ rock draw takes 0.342 ms with the hierarchy and 0.096 ms with Fixed step.
+
+\paragraph{Spatial replication}
+We extract disjoint 256\textsuperscript{3} cubes at three positions along the scan diagonal. Each covers a different part of the same specimen. The rock-mode savings versus Flat 4 exceed the pore-mode savings at all three locations.
+
+\begin{table*}[tbp]\caption{Three crops at 256\textsuperscript{2} pixels. Origin gives the starting index on all three axes. Uniform children are counted only inside mixed parents. Rock and pore columns give mean voxel reads saved versus Flat 4 over three angles.}\centering\small\setlength{\tabcolsep}{3pt}\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrr@{}}\toprule
+Origin & Porosity & Mixed parents & Uniform children & Rock saved & Pores saved\\
+\midrule
+64 & 22.2\% & 39.9\% & 51.9\% & 19.9\% & 4.1\%\\
+372 & 21.0\% & 41.2\% & 51.6\% & 19.5\% & 3.2\%\\
+680 & 23.7\% & 43.7\% & 51.5\% & 18.1\% & 3.6\%\\
+\bottomrule\end{tabular*}\end{table*}
+
+\subsection{Image size, volume size and CPU preprocessing}
+\begin{figure*}[tbp]\centering\includegraphics[width=.90\textwidth]{study_scale.png}\caption{Median GPU wall time in the 35$^\circ$ rock view. The first sweep changes the image resolution. The second changes the side of a nested centre crop. Each point includes readback. The y-axis ranges differ.}\end{figure*}
+\paragraph{Scaling the workload}
+At a fixed 256\textsuperscript{2} output, longer chords increase the number of potential samples. For the 512\textsuperscript{3} crop, the hierarchical draw takes 1.330 ms in the 35$^\circ$ rock case and 0.916 ms for pores. Flat 4 takes 1.510 and 0.863 ms, respectively. The ordering depends on the case.
+
+In a separate brick-width sweep at 256\textsuperscript{2}, the mean fractions of Fixed-step reads for Flat 4, 8, 16 and 32 are 32.8\%, 46.1\%, 72.6\% and 95.4\%. Larger bricks increasingly span interfaces.
+
+\paragraph{Caching the classification}
+For the 256\textsuperscript{3} crop, the 8\textsuperscript{3} and 4\textsuperscript{3} tables occupy 64 and 512 KiB of raw min/max labels. The median build times across five calls were 969 and 709 ms. The cached CPU test reuses these arrays while computing mode-specific masks per frame.
+
+We use a 128\textsuperscript{2} image, one warm-up and seven timed runs per method and configuration. Each round shuffles the methods and cache conditions. All 294 timed outputs matched the CPU reference exactly.
+
+\begin{figure*}[tbp]\centering\includegraphics[width=.90\textwidth]{study_cpu.png}\caption{CPU medians by yaw and material. The panels use separate scales to expose the smaller per-render gap after precomputation. Blue uses one 8\textsuperscript{3} grid and orange uses both levels.}\end{figure*}
+\paragraph{What changed with caching}
+With per-frame rebuilding, the hierarchy takes 63.0--70.2\% longer than Flat 8. Cached times range from 0.1\% shorter to 10.7\% longer. Voxel counts are identical between the two cache policies for each method.
+
+\paragraph{A practical comparison}
+For the 35$^\circ$ rock view, caching cuts hierarchical latency from 1908 to 203 ms. Cached Flat 8 takes 184 ms and Fixed step takes 211 ms. Reuse is useful when the camera moves over a static volume.
+
+\section{Discussion and conclusion}
+\subsection{Which method would we use?}
+For this central crop, Fixed step has the lowest median GPU draw time in 16 of 18 central cases. Flat 4 wins both axial views at 512\textsuperscript{2}. Hierarchical minimises the number of voxel samples. When rotating a static volume on the CPU, reusing classification tables removes most of the per-frame setup cost.
+
+The controlled volumes give a useful prediction. Coarse jumps matter when uniform regions span parents. Fine refinement matters when parents are mixed but their children are uniform. If both levels stay mixed, the renderer spends work classifying regions without reducing its sample count.
+
+\subsection{Scope of the evidence}
+The three disjoint crops share one scan. Testing different rocks, segmentations and voxel spacings would establish how these observations transfer to other samples. The tile construction aligns exactly with the grid and deliberately isolates limiting cases.
+
+\subsection{What remains unresolved}
+Each fetch counter records a logical shader operation. Hardware caches, instruction scheduling and variation in neighbouring ray paths could change draw time. We did not measure hardware memory transactions or execution divergence. Separately timed passes also preclude interpreting their difference as exact transfer time.
+
+Wall-clock variation can hide a small draw-time difference. A timer query isolates the draw, while interactive latency also depends on image transfer and the viewer. The reported wall measurements end before the interface redraws.
+
+\subsection{Conclusion}
+The two-level traversal reproduces the reference images within floating-point precision. It consistently saves voxel reads on the central scan. Relative to the fine grid, those savings come with additional metadata lookups and longer GPU draws. The visible image alone cannot reveal that trade-off.
+
+\begin{table*}[tbp]\caption{Original Apple M1 experiment and the present RTX run at 512\textsuperscript{2}, yaw 35$^\circ$, pitch 25$^\circ$. Wall times in ms. The M1 series used 30 rounds and the RTX series used 40. The hardware and benchmark harness differ. Compare methods within each row.}\centering\small\setlength{\tabcolsep}{3pt}\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrr@{}}\toprule
+Platform and mode & Fixed step & Skipping 8 & Adaptive 8 & Hierarchy\\
+\midrule
+M1, rock & 9.49 & 16.63 & 11.98 & Unmeasured\\
+M1, pores & 9.99 & 15.09 & 14.55 & Unmeasured\\
+RTX 3060, rock & 4.79 & 5.52 & 5.03 & 5.15\\
+RTX 3060, pores & 4.86 & 4.92 & 4.93 & 4.94\\
+\bottomrule\end{tabular*}\end{table*}
+
+\section{Team contributions and reproducibility}
+William Alexander contributed the initial renderer, OpenGL path and viewer. Adam Caldipawell Sembiring contributed the single-level experiments and first report. Ahmad Anggara Bayuadji P. contributed hierarchical traversal and the follow-up CPU and GPU comparisons. Fairuz Akhtar Randrasyah's individual role awaits team confirmation.
+
+The project uses NumPy, Matplotlib and ModernGL. The team implemented camera rays, compositing, brick traversal and the shader. Claude assisted with the original evaluation and draft. OpenAI Codex assisted with implementation, reruns, analysis and this revision. The accompanying package includes the study scripts, raw measurements and plotting code.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+\end{document}

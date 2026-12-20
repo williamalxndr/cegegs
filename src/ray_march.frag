@@ -56,6 +56,10 @@ void main() {
     float accumulated = 0.0;
     float first_visible = 1e30;
     int samples = 0;
+#ifdef COUNT_FETCHES
+    int parent_reads = 0;
+    int child_reads = 0;
+#endif
     for (int index = 0; index < limit;) {
         float t = entry + (float(index) + 0.5) * step_size;
         vec3 point = origin + t * ray_direction;
@@ -63,10 +67,16 @@ void main() {
         int advance = 1;
         bool visible = true;
         if (method != 0) {
+#ifdef COUNT_FETCHES
+            ++parent_reads;
+#endif
             int size = brick_size;
             ivec3 brick = voxel / size;
             uvec2 bounds = texelFetch(brick_texture, brick.zyx, 0).rg;
             if (method == 3 && bounds.x != bounds.y) {
+#ifdef COUNT_FETCHES
+                ++child_reads;
+#endif
                 size = brick_size / 2;
                 brick = voxel / size;
                 bounds = texelFetch(subbrick_texture, brick.zyx, 0).rg;
@@ -98,7 +108,12 @@ void main() {
         }
         index += advance;
     }
+#ifdef COUNT_FETCHES
+    // Keep the diagnostic pass separate from all colour and timing passes.
+    result = vec4(float(parent_reads), float(child_reads), 0.0, float(samples));
+#else
     float face_light = vec3(0.90, 1.0, 0.72)[entry_axis];
     float depth_cue = 0.45 + 0.55 * exp(-(first_visible - entry) / (max(shape.x, max(shape.y, shape.z)) * 0.20));
     result = vec4(accumulated * face_light * depth_cue * material_color, float(samples));
+#endif
 }

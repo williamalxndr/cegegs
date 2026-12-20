@@ -1,0 +1,9 @@
+{
+  "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/SSE2",
+  "opengl": "3.3.0 NVIDIA 572.83",
+  "python": "3.11.2",
+  "numpy": "2.0.2",
+  "moderngl": "5.13.0",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "seed": 20261220
+}

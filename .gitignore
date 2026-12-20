@@ -5,3 +5,6 @@ __pycache__/
 
 /data/*.raw
 /data/*.npy
+
+/results/study/*.npz
+/results/study/*.tmp
