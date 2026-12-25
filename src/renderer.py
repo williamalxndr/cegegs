@@ -28,7 +28,11 @@ class Camera:
 @dataclass(frozen=True)
 class RenderResult:
     image: NDArray[np.float32]
-    samples: int
+    sample_map: NDArray[np.int64]
+
+    @property
+    def samples(self) -> int:
+        return int(self.sample_map.sum())
 
 
 def render_view(
@@ -63,8 +67,9 @@ def render_view(
     )
     hits = np.flatnonzero((exit > entry) & inside_parallel)
     rgb = np.zeros((camera.size**2, 3), dtype=np.float32)
+    sample_map = np.zeros(camera.size**2, dtype=np.int64)
     if not hits.size or opacity == 0:
-        return RenderResult(rgb.reshape(camera.size, camera.size, 3), 0)
+        return RenderResult(rgb.reshape(camera.size, camera.size, 3), sample_map.reshape(camera.size, camera.size))
 
     origins = origins[hits]
     entry = entry[hits]
@@ -76,7 +81,7 @@ def render_view(
     accumulated = np.zeros(hits.size, dtype=np.float64)
     first_visible = np.full(hits.size, np.inf)
     active = np.arange(hits.size)
-    samples = 0
+    ray_samples = np.zeros(hits.size, dtype=np.int64)
 
     transparent = 0 if material == "rock" else 255
     if method != "fixed_step":
@@ -110,7 +115,7 @@ def render_view(
 
         sample_rays = active[visible]
         values = volume[tuple(voxels[visible].T)]
-        samples += values.size
+        ray_samples[sample_rays] += 1
         strength = np.abs(values.astype(np.float64) - transparent) / 255
         alpha = 1 - (1 - opacity * strength) ** (steps[sample_rays] * advance[visible])
         accumulated[sample_rays] += (1 - accumulated[sample_rays]) * alpha
@@ -124,7 +129,8 @@ def render_view(
     depth_cue = 0.45 + 0.55 * np.exp(-np.maximum(first_visible - entry, 0) / (shape.max() * 0.20))
     color = ROCK_COLOR if material == "rock" else PORE_COLOR
     rgb[hits] = (accumulated * face_light * depth_cue)[:, None] * color
-    return RenderResult(rgb.reshape(camera.size, camera.size, 3), samples)
+    sample_map[hits] = ray_samples
+    return RenderResult(rgb.reshape(camera.size, camera.size, 3), sample_map.reshape(camera.size, camera.size))
 
 
 def _camera_rays(shape: NDArray[np.intp], camera: Camera) -> tuple[NDArray, NDArray]:

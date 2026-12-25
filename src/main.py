@@ -35,6 +35,10 @@ def main() -> None:
     parser.add_argument("--view", action="store_true", help="Save an angled view with --output")
     parser.add_argument("--interactive", action="store_true", help="Open the orbit viewer")
     parser.add_argument("--compare", action="store_true", help="Compare the three methods at the same angle")
+    parser.add_argument(
+        "--heatmap", type=Path,
+        help="Save per-pixel sample counts of the three methods, for example samples.png",
+    )
     parser.add_argument("--material", choices=get_args(Material), default="rock")
     parser.add_argument(
         "--backend", choices=("cpu", "opengl"), default="cpu",
@@ -61,7 +65,7 @@ def main() -> None:
     print(f"Volume shape (z, y, x): {volume.shape}")
     print(f"Data type: {volume.dtype}")
 
-    if args.backend == "opengl" and (args.output or args.compare or args.interactive):
+    if args.backend == "opengl" and (args.output or args.compare or args.heatmap or args.interactive):
         if __package__:
             from .opengl_renderer import opengl_renderer
         else:
@@ -118,6 +122,9 @@ def _render_outputs(args, volume, draw_view, backend: str) -> None:
                 f"{result.samples:,} samples | max RGB error {error:.2g}"
             )
 
+    if args.heatmap is not None:
+        _save_heatmap(args, draw_view, backend)
+
     if args.interactive:
         if __package__:
             from .viewer import show_viewer
@@ -128,6 +135,24 @@ def _render_outputs(args, volume, draw_view, backend: str) -> None:
             volume, camera=Camera(size=128), method=args.method, material=args.material,
             draw_view=draw_view, backend=backend,
         )
+
+
+def _save_heatmap(args, draw_view, backend: str) -> None:
+    import matplotlib.pyplot as plt
+
+    methods = get_args(RenderMethod)
+    maps = [draw_view(method=method, material=args.material).sample_map for method in methods]
+    figure, axes = plt.subplots(1, len(methods), figsize=(4 * len(methods), 4), constrained_layout=True)
+    # Share one color scale so the panels compare directly.
+    vmax = max(int(sample_map.max()) for sample_map in maps) or 1
+    for ax, method, sample_map in zip(axes, methods, maps):
+        image = ax.imshow(sample_map, cmap="inferno", vmin=0, vmax=vmax)
+        ax.set_title(f"{method}\n{int(sample_map.sum()):,} samples")
+        ax.axis("off")
+    figure.colorbar(image, ax=axes, shrink=0.8, label=f"Samples per pixel ({backend})")
+    figure.savefig(args.heatmap, dpi=150)
+    plt.close(figure)
+    print(f"Saved sample heatmap to {args.heatmap}")
 
 
 if __name__ == "__main__":
