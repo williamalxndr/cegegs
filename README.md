@@ -4,7 +4,7 @@
 - William Alexander (2306226914)
 - Ahmad Anggara Bayuadji Prawirosoenoto (2406495514)
 - Adam (...)
-- Randra (...)
+- Fairuz Akhtar Randrasyah (2406403955)
 
 ## Project Description
 
