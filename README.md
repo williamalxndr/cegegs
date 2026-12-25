@@ -61,3 +61,13 @@ python src/main.py --volume data/other_rock.npy --backend opengl --method adapti
 ```
 
 If you already have a boolean mask with `True` for solid rock, save it as `np.save("data/other_rock.npy", rock_mask.astype(np.uint8) * 255)`. Grayscale scans need segmentation first. Use equal voxel spacing across the three axes to preserve physical proportions in the render.
+
+## Tests
+
+The tests use small synthetic volumes, so they run without the dataset.
+
+```bash
+python -m pytest tests
+```
+
+They check that a uniform slab follows 1 − (1 − α)^L, that an empty volume renders black, and that skipping and adaptive stepping match fixed-step rendering from several camera angles, including axis-aligned views.
