@@ -36,6 +36,8 @@ The viewer provides orbit, tilt, zoom, and opacity sliders. Use the radio button
 
 For an angled PNG, use `--method fixed_step`, `--method skipping`, or `--method adaptive`. Add `--material pores` to display pore space. The comparison reports CPU render time, the number of volume samples, and the largest RGB difference from fixed-step rendering. CPU timings include camera setup and any brick preprocessing.
 
+Add `--heatmap samples.png` to save the number of volume samples per pixel for the three methods side by side, on a shared color scale. It shows where empty-space skipping and adaptive stepping save samples. The rendered images do not change.
+
 ## OpenGL rendering
 
 Install ModernGL in the project environment, then select the OpenGL backend. The renderer requires an OpenGL 3.3 or newer context.
@@ -59,3 +61,13 @@ python src/main.py --volume data/other_rock.npy --backend opengl --method adapti
 ```
 
 If you already have a boolean mask with `True` for solid rock, save it as `np.save("data/other_rock.npy", rock_mask.astype(np.uint8) * 255)`. Grayscale scans need segmentation first. Use equal voxel spacing across the three axes to preserve physical proportions in the render.
+
+## Tests
+
+The tests use small synthetic volumes, so they run without the dataset.
+
+```bash
+python -m pytest tests
+```
+
+They check that a uniform slab follows 1 − (1 − α)^L, that an empty volume renders black, and that skipping and adaptive stepping match fixed-step rendering from several camera angles, including axis-aligned views.

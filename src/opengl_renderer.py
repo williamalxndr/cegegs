@@ -96,7 +96,7 @@ def opengl_renderer(volume: NDArray[np.uint8]):
 
             pixels = np.frombuffer(data, dtype=np.float32).reshape(camera.size, camera.size, 4)
             # Shader rows follow NumPy's top-down convention. Alpha stores sample counts.
-            return RenderResult(pixels[..., :3].copy(), int(pixels[..., 3].sum(dtype=np.int64)))
+            return RenderResult(pixels[..., :3].copy(), pixels[..., 3].astype(np.int64))
 
         yield render, context.info["GL_RENDERER"]
     finally:
